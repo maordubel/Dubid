@@ -1,7 +1,7 @@
 {
   "$comment": "Dubel Team football ecosystem contract. This file is IDENTICAL in every repo (fanlife, Offsides, Dubid, The-Worker, FuckYou). Change it in one repo => copy the same bytes to the others in the same round. Bump version + updated.",
-  "version": 10,
-  "updated": "2026-11-12",
+  "version": 11,
+  "updated": "2026-12-27",
   "plan": "Project doc: claude/ecosystem-master-plan.md (claude.ai Project 'Football Master')",
   "capabilities": "ecosystem/capabilities.json — every reusable engine of the universe (owner, path, status, who could use it). Same bytes in every repo. Read before designing a feature; add or refresh a row when one ships.",
   "supabase": {
@@ -223,7 +223,8 @@
       "shared.fixtures(club, from, to)": "anon — the neutral fixture list (core.fixtures), optionally for one FAN LIFE club; window ≤120 days (ecosystem/sql/0004_fixtures.sql)",
       "shared.fixture_signals_since(cursor, limit)": "service_role — what changed (created / kickoff_moved / status / score / removed) after a game's own cursor",
       "core.publish_fixture(...) / core.unpublish_fixture(id)": "service_role — the one write path into core.fixtures; DUBID publishes from a trigger on core.weekly_matches (db/49)",
-      "shared.handoff_outcome(app, outcome)": "authenticated — the target app records what the visit did (lineup_submitted / arena_joined / arena_created) on the newest handoff it claimed for this person in 24 h (ecosystem/sql/0006_handoff_outcome.sql, v9)"
+      "shared.handoff_outcome(app, outcome)": "authenticated — the target app records what the visit did (lineup_submitted / arena_joined / arena_created) on the newest handoff it claimed for this person in 24 h (ecosystem/sql/0006_handoff_outcome.sql, v9)",
+      "shared.watch_results(app, rows) / shared.v_confirmed_results": "database side only (called from the apps' own SECURITY DEFINER functions); shared.witness_due / shared.record_votes are service_role (ecosystem/sql/0007_result_votes.sql)"
     },
     "views": {
       "shared.v_handoff_funnel": "service_role only",
@@ -307,6 +308,7 @@
     "writer": "core.ingest_snapshot (step 3) via edge fn feed-ingest; games react to core.fixture_signals with their own cron",
     "plan": "Project doc claude/football-data-engine.md",
     "sharedCache": "ecosystem/feed/cache.ts + ecosystem/sql/0005_feed_cache.sql (v8, 2026-10-27): every free-source request of every app goes through sharedHttp(http, supabaseFeedStore(rpc on schema shared), '<app>'). Same canonical request (sorted params, time zone dropped, language kept) = one fetch per TTL for all apps (core.feed_cache), one claim at a time, one per-host requests/minute budget for all apps together (core.feed_budget: 365scores 90, espn 60, sofascore 20), last good copy when the host fails or the budget is spent. RPCs shared.feed_cache_read/begin/write are service_role only; health: shared.v_feed_cache_health. Wired: dubid-ingest (DUBID), offsides-hyper-responder + offsides-feed-link (OFFSIDES).",
-    "freeSources": "365scores (no key): competitions Ligat Ha'al 42, Toto Cup 546, State Cup 49, Premier League 7, La Liga 11, Super League Greece 84, Champions League 572, Europa League 573, Conference League 7685. /web/game (events, HT stage, lineups), /web/game/stats?games= (team stats incl. corners, shots, possession, offsides, fouls, saves, cards, xG). ESPN site.api (no key) covers UEFA + top leagues but NOT Israel (isr.1 frozen at 2024-25) — cross-check candidate only. football-data.org / API-Football free tiers: not usable for live events."
+    "freeSources": "365scores (no key): competitions Ligat Ha'al 42, Toto Cup 546, State Cup 49, Premier League 7, La Liga 11, Super League Greece 84, Champions League 572, Europa League 573, Conference League 7685. /web/game (events, HT stage, lineups), /web/game/stats?games= (team stats incl. corners, shots, possession, offsides, fouls, saves, cards, xG). ESPN site.api (no key) covers UEFA + top leagues but NOT Israel (isr.1 frozen at 2024-25) — cross-check candidate only. football-data.org / API-Football free tiers: not usable for live events. FIFA api.fifa.com (no key): calendar + live detail for Israel, England, Spain, Greece and UEFA. LiveScore prod-public-api (no key): all of these and the Israeli State Cup.",
+    "secondOpinion": "ecosystem/feed/second.ts + ecosystem/sql/0007_result_votes.sql (v11, 2026-12-27): every finished match either game holds is checked against four free sources that need no key (365scores, FIFA, LiveScore, ESPN). Apps register matches with shared.watch_results(app, rows) keyed by the 365scores game id; dubid-ingest phase 'witness' (cron dubid-witness, every 15 minutes, calls out only when something is due) stores the votes; shared.v_confirmed_results gives the verdict (two equal final votes and no equal camp against them). Each app corrects its OWN tables from it: game.apply_confirmed_results, offsides.apply_confirmed_results. FIFA also fills a missing team sheet for DUBID (fifaPlayerStats, matched by shirt number). Rows live 21 days. ended365 is the only answer to 'is this 365scores game over': statusGroup 4; display type 1 is also half-time."
   }
 }

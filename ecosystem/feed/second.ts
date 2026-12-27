@@ -15,8 +15,9 @@
  */
 import type { Http, PlayerStat, Position, TeamRef } from './types.ts';
 import { concededWhileOn, minutesFromWindow, num, toShirt, type OnPitch } from './derive.ts';
+import { map365Status } from './scores365.ts';
 
-export type SecondSource = 'fifa' | 'livescore' | 'espn';
+export type SecondSource = 'fifa' | 'livescore' | 'espn' | 'scores365';
 
 export interface Vote {
   source: SecondSource;
@@ -150,6 +151,22 @@ export function findVote(w: Watched, votes: Vote[]): Vote | null {
   return ranked.length === 1 ? ranked[0]!.v : null;
 }
 
+/* ── the primary, re-read in its light form (3 KB), so it votes too ── */
+export const s365LightUrl = (ref: string) =>
+  `https://webws.365scores.com/web/games/?appTypeId=5&langId=1&timezoneName=UTC&games=${encodeURIComponent(ref)}`;
+
+export function s365Vote(payload: any, ref: string): Vote | null {
+  const g = (payload?.games ?? []).find((x: any) => String(x?.id) === ref);
+  if (!g?.homeCompetitor || !g?.awayCompetitor) return null;
+  const hg = goalsOf(g.homeCompetitor.score), ag = goalsOf(g.awayCompetitor.score);
+  return {
+    source: 'scores365', ref, home: String(g.homeCompetitor.name ?? ''), away: String(g.awayCompetitor.name ?? ''),
+    homeId: String(g.homeCompetitor.id ?? ''), awayId: String(g.awayCompetitor.id ?? ''),
+    kickoff: Date.parse(g.startTime ?? ''),
+    final: map365Status(g) === 'finished' && hg !== null && ag !== null, hg, ag,
+  };
+}
+
 /** Fetch only the days that are needed; a source that fails simply does not vote. */
 export async function collectVotes(http: Http, watched: Watched[]): Promise<{
   votes: Array<{ watch: Watched; vote: Vote }>; down: string[];
@@ -160,6 +177,12 @@ export async function collectVotes(http: Http, watched: Watched[]): Promise<{
   const sources: Array<[SecondSource, (d: string) => string, (p: any) => Vote[]]> = [
     ['fifa', fifaDayUrl, fifaVotes], ['livescore', livescoreDayUrl, livescoreVotes], ['espn', espnDayUrl, espnVotes],
   ];
+  for (const w of watched) {
+    try {
+      const vote = s365Vote(await http(s365LightUrl(w.ref)), w.ref);
+      if (vote) out.push({ watch: w, vote });
+    } catch (err) { down.push(`scores365 ${w.ref}: ${String(err).slice(0, 80)}`); }
+  }
   await Promise.all(sources.map(async ([name, url, parse]) => {
     for (const day of days) {
       try {
