@@ -10,7 +10,7 @@
  */
 import { useEffect, useState } from 'react';
 import { chooseLeague, fetchLeagues, selectedLeague, type PublicLeague } from '../lib/league.ts';
-import { adminLeaguesOverview, adminNameGaps, adminNamesApply, adminNamesFetch, adminSquadSyncApply, adminSquadSyncPlan, adminSquadSyncReport, adminStorageReport, errorMessageHe, type LeagueOverviewRow, type NameGaps, type SquadSyncReport, type StorageReport } from '../lib/store.ts';
+import { adminLeaguesOverview, adminNameGaps, adminNamesApply, adminNamesFetch, adminSquadSyncApply, adminSquadSyncPlan, adminSquadSyncReport, adminSquadsAuto, adminStorageReport, errorMessageHe, type LeagueOverviewRow, type NameGaps, type SquadSyncReport, type SquadsAuto, type StorageReport } from '../lib/store.ts';
 import { LeagueFlag } from './LeagueIdentity.tsx';
 import { Card } from './AdminConsole.tsx';
 
@@ -227,6 +227,9 @@ function SquadSyncBox({ league }: { league: string }) {
       await load();
     } catch (e) { setMsg(errorMessageHe(e instanceof Error ? e.message : 'NETWORK')); } finally { setBusy(false); }
   };
+  const [auto, setAuto] = useState<SquadsAuto | null>(null);
+  useEffect(() => { adminSquadsAuto().then(setAuto, () => setAuto(null)); }, [league]);
+  const mine = auto?.leagues.find((x) => x.league === league);
   const items = r?.summary.applied ?? r?.summary.items ?? {};
   return (
     <div className="mt-3 rounded-xl border border-gold/15 bg-night px-3 py-2.5">
@@ -254,6 +257,21 @@ function SquadSyncBox({ league }: { league: string }) {
           </button>
         )}
       </div>
+      {auto && (
+        <div className="mt-2 flex items-center justify-between gap-3 border-t border-gold/15 pt-2 text-[11px] text-chalk-2">
+          <span>
+            סגלים ומחירים מתעדכנים לבד פעם בשבוע, בלילה, רק כשאין מחזור פתוח.
+            {mine?.doneAt && <> עדכון אחרון: <bdi>{new Date(mine.doneAt).toLocaleDateString('he-IL', { timeZone: 'Europe/Athens' })}</bdi>.</>}
+            {mine?.note.held && <b className="text-flare"> התכנון האחרון חריג ולא בוצע — בדקו למעלה.</b>}
+            {mine?.prices && <span className="mt-0.5 block text-chalk-dim">שחקנים לפי מחיר: {[5, 4, 3, 2, 1].map((p) => `${p}M × ${mine.prices?.[p] ?? 0}`).join(' · ')}</span>}
+          </span>
+          <button type="button" role="switch" aria-checked={auto.enabled} disabled={busy}
+                  onClick={() => void adminSquadsAuto(!auto.enabled).then(setAuto, (e: unknown) => setMsg(errorMessageHe(e instanceof Error ? e.message : 'NETWORK')))}
+                  className={`tap min-h-[44px] shrink-0 rounded-lg px-3 text-[12px] font-black ${auto.enabled ? 'bg-gold text-night' : 'border border-flare/60 text-flare'}`}>
+            {auto.enabled ? 'פעיל' : 'כבוי'}
+          </button>
+        </div>
+      )}
       {msg && <p className="mt-1.5 text-[11px] text-chalk-2" role="status">{msg}</p>}
       {r && r.items.length > 0 && (
         <details className="mt-2 text-[11px] text-chalk-dim">

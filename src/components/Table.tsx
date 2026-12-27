@@ -14,7 +14,7 @@
  * אין כאן שני מימושים ואין `isMobile` ב-JS. הפריסה נבחרת ב-CSS,
  * ולכן היא נכונה גם בסיבוב מסך וגם בחלון שמשנים לו גודל.
  */
-import type { ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { useI18n } from '../lib/i18n/index.tsx';
 
 export interface Column<T> {
@@ -40,6 +40,19 @@ export interface TableProps<T> {
   onRowClick?: (row: T) => void;
   empty?: ReactNode;
   caption?: string;
+}
+
+/** שורה לחיצה היא כפתור גם למקלדת. */
+function keyProps<T>(onRowClick: ((row: T) => void) | undefined, row: T) {
+  if (!onRowClick) return {};
+  return {
+    tabIndex: 0,
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      onRowClick(row);
+    },
+  };
 }
 
 export function Table<T>({
@@ -91,9 +104,10 @@ export function Table<T>({
             <tr
               key={rowKey(row, i)}
               onClick={onRowClick ? () => onRowClick(row) : undefined}
+              {...keyProps(onRowClick, row)}
               className={[
                 'border-b border-gold/10 last:border-0 transition-colors duration-150 ease-brand',
-                highlight?.(row) ? 'bg-gold/10' : 'hover:bg-night-3/50',
+                highlight?.(row) ? 'bg-gold/10 shadow-[inset_3px_0_0_#D8B25C] rtl:shadow-[inset_-3px_0_0_#D8B25C]' : 'even:bg-chalk/[.025] hover:bg-night-3/50',
                 onRowClick ? 'cursor-pointer' : '',
               ].join(' ')}
             >
@@ -121,9 +135,10 @@ export function Table<T>({
           <li
             key={rowKey(row, i)}
             onClick={onRowClick ? () => onRowClick(row) : undefined}
+            {...keyProps(onRowClick, row)}
             className={[
-              'flex items-center gap-3 px-3 py-3',
-              highlight?.(row) ? 'bg-gold/10' : '',
+              'flex min-h-[60px] items-center gap-3 px-3 py-2.5',
+              highlight?.(row) ? 'bg-gold/10 shadow-[inset_3px_0_0_#D8B25C] rtl:shadow-[inset_-3px_0_0_#D8B25C]' : 'even:bg-chalk/[.025]',
               onRowClick ? 'tap active:bg-night-3' : '',
             ].join(' ')}
           >
@@ -138,6 +153,12 @@ export function Table<T>({
                 {c.render(row, i)}
               </div>
             ))}
+            {onRowClick && (
+              <svg viewBox="0 0 24 24" className="size-4 shrink-0 text-chalk-dim rtl:rotate-180" fill="none"
+                   stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9 6l6 6-6 6" />
+              </svg>
+            )}
           </li>
         ))}
       </ul>

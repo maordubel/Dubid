@@ -1,6 +1,6 @@
 {
   "$comment": "Dubel Team football ecosystem contract. This file is IDENTICAL in every repo (fanlife, Offsides, Dubid, The-Worker, FuckYou). Change it in one repo => copy the same bytes to the others in the same round. Bump version + updated.",
-  "version": 11,
+  "version": 12,
   "updated": "2026-12-27",
   "plan": "Project doc: claude/ecosystem-master-plan.md (claude.ai Project 'Football Master')",
   "capabilities": "ecosystem/capabilities.json — every reusable engine of the universe (owner, path, status, who could use it). Same bytes in every repo. Read before designing a feature; add or refresh a row when one ships.",

@@ -411,6 +411,58 @@
     to   { opacity: 1; transform: scale(1); }
   }
 
+  /* ---- שחקן נוחת על המגרש ----
+     נפילה עם משקל: מגיע מלמעלה, הברכיים סופגות, מתיישר. בלי קפיצות ובלי סיבובים. */
+  .pick-land { transform-origin: 50% 92%; animation: pick-land 560ms both; }
+  @keyframes pick-land {
+    0%   { opacity: 0; transform: translateY(-88%) scale(1.16); animation-timing-function: cubic-bezier(.5, 0, .9, .5); }
+    34%  { opacity: 1; transform: translateY(0) scale(1.05, .88); animation-timing-function: cubic-bezier(.2, .8, .3, 1); }
+    58%  { transform: translateY(-5%) scale(.98, 1.04); }
+    100% { opacity: 1; transform: none; }
+  }
+  .pick-wave {
+    position: absolute; left: 50%; bottom: 2%; width: 100%; aspect-ratio: 2.7; margin-left: -50%;
+    border: 2.5px solid; border-radius: 50%; opacity: 0;
+    animation: pick-wave 620ms 180ms cubic-bezier(.1, .7, .3, 1) both;
+  }
+  .pick-wave-2 { border-width: 1.5px; animation-delay: 250ms; }
+  @keyframes pick-wave {
+    from { opacity: .95; transform: scale(.35); }
+    to   { opacity: 0;   transform: scale(2.1); }
+  }
+  .pick-blade {
+    position: absolute; left: 50%; bottom: 10%; width: 2px; height: 7px; margin-left: -1px; border-radius: 1px; opacity: 0;
+    transform-origin: 50% 100%;
+    animation: pick-blade 420ms var(--d) cubic-bezier(.1, .7, .4, 1) both;
+  }
+  @keyframes pick-blade {
+    0%   { opacity: 1; transform: rotate(var(--a)) translateY(-4px); }
+    100% { opacity: 0; transform: rotate(var(--a)) translateY(-30px) scaleY(.5); }
+  }
+  /* לוחית השם נפתחת מהאמצע, אחרי הנחיתה */
+  .pick-name { animation: pick-name 260ms 230ms cubic-bezier(.2, .8, .2, 1) both; }
+  @keyframes pick-name { from { clip-path: inset(0 50%); } to { clip-path: inset(-3px); } }
+
+  /* ---- נעילת ההרכב ----
+     שער של עיתון: ההרכב עולה שורה אחרי שורה, ואז החותמת יורדת. */
+  .lock-page { animation: lock-page 420ms cubic-bezier(.2, .8, .2, 1) both; }
+  @keyframes lock-page { from { opacity: 0; transform: translateY(26px) rotate(-1.2deg); } to { opacity: 1; transform: none; } }
+  .lock-row { animation: lock-row 300ms var(--d) cubic-bezier(.2, .8, .2, 1) both; }
+  @keyframes lock-row { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  .lock-seal { animation: lock-seal 340ms var(--d) cubic-bezier(.5, 0, .3, 1) both; }
+  @keyframes lock-seal {
+    0%   { opacity: 0; transform: rotate(-4deg) scale(2.1); }
+    62%  { opacity: 1; transform: rotate(-9deg) scale(.95); }
+    100% { opacity: 1; transform: rotate(-9deg) scale(1); }
+  }
+  .lock-thud { animation: lock-thud 240ms var(--d) linear both; }
+  @keyframes lock-thud { 0%, 100% { transform: none; } 30% { transform: translateY(3px); } 65% { transform: translateY(-1px); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pick-land, .pick-name, .lock-page, .lock-row, .lock-seal, .lock-thud { animation: none; }
+    .lock-seal { transform: rotate(-9deg); }
+  }
+
   /* ★ ההחלפה ברצועת הפרסום הפנימי.
      הצלבה בלבד — בלי הזזה, בלי שינוי גובה. יחידה שקופצת
      גונבת תשומת לב פעם אחת ואז מאומנת להתעלמות לתמיד. */

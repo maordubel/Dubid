@@ -23,6 +23,7 @@ export const DICT_BOARD = {
   'board.lb.provisional':     { he: '● דירוג זמני — מתעדכן עם כל משחק', en: '● Provisional ranking — updates with every match', el: '● Προσωρινή κατάταξη — ενημερώνεται με κάθε αγώνα' },
   'board.lb.yourResult':      { he: 'התוצאה שלך', en: 'Your result', el: 'Το αποτέλεσμά σου' },
   'board.lb.beat':            { he: 'ניצחת {pct}% מהשחקנים', en: 'You beat {pct}% of players', el: 'Νίκησες το {pct}% των παικτών' },
+  'board.lb.toNext':          { he: 'עוד {n} נק׳ למקום {rank}', en: '{n} pts to place {rank}', el: '{n} β. για τη θέση {rank}' },
   'board.lb.caption':         { he: '{mode} · {n} משתתפים · לחיצה פותחת הרכב', en: '{mode} · {n} players · tap to open a lineup', el: '{mode} · {n} παίκτες · πάτα για να δεις ενδεκάδα' },
   'board.lb.empty':           { he: 'עדיין אין הרכבים מוגשים ב"{mode}".', en: 'No lineups submitted in "{mode}" yet.', el: 'Δεν υπάρχουν ακόμη ενδεκάδες στο "{mode}".' },
   'board.lb.noneYet':         { he: 'אף אחד עוד לא הגיש', en: 'Nobody has submitted yet', el: 'Κανείς δεν έχει υποβάλει ακόμη' },

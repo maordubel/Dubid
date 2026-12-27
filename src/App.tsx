@@ -54,6 +54,7 @@ import { Splash } from './components/Splash.tsx';
 import { LeagueGateHost } from './components/LeagueGate.tsx';
 import { RevealShare } from './components/RevealShare.tsx';
 import type { RevealCardData } from './lib/revealCard.ts';
+import { LockMoment } from './components/LockMoment.tsx';
 import { modeTheme } from './lib/modeTheme.ts';
 import { text as contentText, subscribeToContent } from './lib/content.ts';
 import { GameStatusBadge } from './components/GameStatusBadge.tsx';
@@ -813,6 +814,8 @@ function MainApp() {
    * למחזור" — כלומר מענישה אותו בדיוק על הפעולה שרצינו.
    */
   const [revealBack, setRevealBack] = useState<string | null>(null);
+  /** ★ רגע הנעילה, לפני כרטיס השיתוף. */
+  const [locking, setLocking] = useState<RevealCardData | null>(null);
 
   /**
    * ★ כרטיס המנוי. `null` = לא מוצג.
@@ -1133,7 +1136,7 @@ function MainApp() {
                  ואם הוא חתך משהו, הכרטיס צריך להראות את מה
                  שנשמר, לא את מה שביקשנו. */
               setRevealBack('card');
-              setReveal(buildReveal(saved));
+              setLocking(buildReveal(saved));
             }}
             mode={mode}
             userId={userId}
@@ -1264,6 +1267,7 @@ function MainApp() {
           onClose={() => setPass(null)}
         />
       )}
+      {locking && <LockMoment data={locking} onDone={() => { setLocking(null); setReveal(locking); }} />}
       {reveal && (
         <RevealShare
           data={reveal}

@@ -33,6 +33,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const FUNCTIONS = [
   { name: 'dubid-ingest',         entry: '_src/handler.ts' },
   { name: 'dubid-score-gameweek', entry: '_src/index.ts'   },
+  { name: 'dubid-season-stats',   entry: '_src/handler.ts' },
 ];
 
 /** מפריד ייבוא יחסי (נמחק, התוכן מוטמע) ממרוחק (נשמר). */
