@@ -153,6 +153,7 @@ export function Leaderboard({
               ? ` · ${t(TIEBREAK_KEY[r.brokenBy]!)}`
               : ''}
           </div>
+          <InkBar value={r.score.totalPoints} max={rows[0]?.score.totalPoints ?? 0} />
         </div>
       ),
     },
@@ -203,12 +204,12 @@ export function Leaderboard({
       <header className="mb-4">
         <div aria-hidden="true"
              style={{ borderTop: `3px solid ${NP.ruleStrong}`, borderBottom: `1px solid ${NP.rule}`, height: 4 }} />
-        <div className="flex items-baseline justify-between gap-3 py-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
           <h2 className="font-press text-[26px] font-black leading-none"
               style={{ color: NP.ink, textShadow: MISREGISTER }}>
             {t('board.lb.title')}
           </h2>
-          <span className="press-folio">
+          <span className="press-folio !whitespace-normal">
             {GAMEWEEK.label} · <span className="num">{entries.length}</span> {t('board.lb.lineups')}
             {scoringIsLive(results) && (
               <span className="ms-2 font-black" style={{ color: NP.ink }}>{t('board.lb.provisional')}</span>
@@ -405,26 +406,38 @@ export function ParticipantList({
   );
 }
 
+/**
+ * המקום בטבלה, כמו מספר עמוד שהוטבע בדפוס: לוח קטום פינות.
+ * זהב מלא, כסף מלא, ארד מלא, ומהרביעי והלאה מסגרת בלבד — כך שלושת
+ * הראשונים נבדלים גם בצורה ולא רק בגוון.
+ */
+const PLATE = 'polygon(7px 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%,0 7px)';
 function RankBadge({ rank, tied }: { rank: number; tied: boolean }) {
   const { t } = useI18n();
+  const fill = rank === 1 ? NP.gold : rank === 2 ? '#C9CDD2' : rank === 3 ? '#C98A54' : null;
   return (
     <div
       title={tied ? t('board.lb.tie') : undefined}
-      className={`num flex h-8 w-8 shrink-0 items-center justify-center rounded-full
-                  text-sm font-black ${
-                    /* זהב, כסף, ארד — שלוש מדרגות שונות, לא שני גווני צהוב */
-                    rank === 1
-                      ? 'bg-armband text-night'
-                      : rank === 2
-                        ? 'bg-[#C9CDD2] text-night'
-                        : rank === 3
-                          ? 'bg-[#C98A54] text-night'
-                          : 'bg-chalk/10 text-chalk-2'
-                  }`}
+      className="grid h-9 w-9 shrink-0 place-items-center"
+      style={{ clipPath: PLATE, background: fill ?? NP.rule }}
     >
-      {rank}
-      {tied && <span className="ms-px text-[9px]">=</span>}
+      <span className="num grid place-items-center text-[17px] leading-none"
+            style={fill
+              ? { width: 31, height: 31, clipPath: PLATE, border: `1px solid ${NP.paper}`, color: NP.paper }
+              : { width: 34, height: 34, clipPath: PLATE, background: '#17130e', color: NP.inkDim }}>
+        <span dir="ltr">{rank}{tied && <span className="text-[10px]">=</span>}</span>
+      </span>
     </div>
+  );
+}
+
+/** קו דיו באורך היחס למוביל: את הפער רואים לפני שקוראים מספר. */
+function InkBar({ value, max }: { value: number; max: number }) {
+  if (!(max > 0) || value <= 0) return null;
+  return (
+    <span aria-hidden="true" className="mt-1.5 block h-[3px]" style={{ background: 'rgba(216,178,92,.14)' }}>
+      <span className="block h-full" style={{ width: `${Math.min(100, (value / max) * 100)}%`, background: NP.gold }} />
+    </span>
   );
 }
 

@@ -61,7 +61,7 @@ export function Table<T>({
   const { t } = useI18n();
   if (rows.length === 0) {
     return (
-      <div className="rounded-2xl border border-gold/15 bg-night-2 px-4 py-10 text-center
+      <div className="press-table px-4 py-10 text-center
                       text-sm text-chalk-dim">
         {empty ?? t('board.table.empty')}
       </div>
@@ -71,10 +71,9 @@ export function Table<T>({
   const mobileCols = columns.filter((c) => c.primary !== false);
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-gold/15 bg-night-2">
+    <div className="press-table overflow-hidden">
       {caption ? (
-        <div className="border-b border-gold/15 px-4 py-2.5 text-[11px] font-black
-                        uppercase tracking-wide text-chalk-dim">
+        <div className="border-b border-gold/30 px-4 py-2.5 font-press text-[14px] font-black text-gold">
           {caption}
         </div>
       ) : null}

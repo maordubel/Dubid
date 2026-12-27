@@ -69,9 +69,9 @@ export const PALETTE = {
   flare: '#E4453B',
 } as const;
 
-export const F_DISPLAY = '"Narkiss Block", "Heebo", system-ui, sans-serif';
-export const F_POSTER = '"Anton", "Heebo", system-ui, sans-serif';
-export const F_UI = '"Almoni Neue", "Assistant", "Heebo", system-ui, sans-serif';
+export const F_DISPLAY = '"Dubel Marks", "Narkiss Block", "Heebo", system-ui, sans-serif';
+export const F_POSTER = '"Dubel Marks", "Dubel Numerals", "Anton", "Heebo", system-ui, sans-serif';
+export const F_UI = '"Dubel Marks", "Almoni Neue", "Assistant", "Heebo", system-ui, sans-serif';
 
 export interface ShareLineupEntry {
   name: string;          // שם קצר: 'אצילי'

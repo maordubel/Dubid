@@ -13,6 +13,9 @@ import { IncomingLeague } from './components/IncomingLeague.tsx';
 import './styles/index.css';
 import { captureInviteFromUrl } from './lib/invite.ts';
 
+/* כרטיסי השיתוף מצוירים על קנבס, וקנבס לא ממתין לגופן: שלנו נטענים מראש. */
+try { document.fonts?.load('16px "Dubel Marks"', '🏆').catch(() => {}); document.fonts?.load('16px "Dubel Numerals"', '1').catch(() => {}); } catch { /* a text without our marks is still a text */ }
+
 /* ★ לפני שהאפליקציה עולה: מוחקים כל שריד של דאטת משחק מהמכשיר.
    מהסבב הזה **שום** נתון של המשחק לא נשמר מקומית — לא הגשות,
    לא תוצאות, ולא טיוטות. מה שנשאר מגרסאות קודמות כבר לא נקרא

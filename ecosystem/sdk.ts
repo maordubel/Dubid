@@ -341,3 +341,22 @@ export type Fixture = {
 export function fixtures(client: SharedClient | null | undefined, q: { club?: string | null; from?: string | null; to?: string | null } = {}) {
   return call<{ fixtures: Fixture[] }>(client, 'fixtures', { p_club: q.club ?? null, p_from: q.from ?? null, p_to: q.to ?? null })
 }
+
+/** What is open next door right now (contract v13, ecosystem/sql/0008): a cross-app link promises only what is in here, until `until`. */
+export type DoorRound = { league: string; country: string; names: Record<string, { full?: string }>; gw: string; round: number; until: string; lockAt: string; five: boolean; full: boolean }
+export type DoorMatch = { id: string; ref: string | null; home: string; away: string; league: string; until: string; arenas: number; fixture: string | null; homeTeam: string | null; awayTeam: string | null; homeKey: string | null; awayKey: string | null }
+export type DoorClub = { club: string; team: string; key: string | null; nameEn: string | null; nameHe: string | null }
+export type Doors = { at: string; rounds: DoorRound[]; matches: DoorMatch[]; clubs: DoorClub[]; stories: Record<string, string[]> }
+export function doors(client: SharedClient | null | undefined) {
+  return call<Doors>(client, 'doors', {})
+}
+/** The doors still open at `now`: a promise expires at its real deadline even on a page left open. */
+export function openDoors(d: Doors, now = Date.now()): Doors {
+  const open = (x: { until: string }) => Date.parse(x.until) > now
+  return { ...d, rounds: d.rounds.filter(open), matches: d.matches.filter(open) }
+}
+/** The path of a door on its own app. The caller adds the moment with `createHandoff({ path })`. */
+export const roundPath = (r: Pick<DoorRound, 'league' | 'gw' | 'five' | 'full'>) =>
+  `/?league=${encodeURIComponent(r.league)}&format=${r.five && r.full ? 'any' : r.full ? 'full' : 'five'}&gw=${encodeURIComponent(r.gw)}`
+export const matchPath = (m: Pick<DoorMatch, 'id'>) => `/#/match/${m.id}`
+export const clubPath = (club: string, lang = 'en') => `/clubs/${club}?lang=${lang}`

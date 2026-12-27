@@ -128,7 +128,7 @@ export function Footballer({
             x="51" y="16" textAnchor="middle"
             fontSize="11" fontWeight="900" direction="ltr"
             fill={captain || vice ? '#fff' : PRESS.ink}
-            style={{ fontFamily: 'Anton, Heebo, sans-serif' }}
+            style={{ fontFamily: '"Dubel Numerals", Anton, Heebo, sans-serif' }}
           >
             {shirt}
           </text>

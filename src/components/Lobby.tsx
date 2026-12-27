@@ -37,6 +37,7 @@
  *   שנכנס כדי להגיש לא צריך לעבור דרך הטבלה שלו בדרך.
  */
 import { BackToFanLife } from './BackToFanLife.tsx';
+import { DoorProse, HouseLine, NextDoorClip } from './NextDoor.tsx';
 import type { CSSProperties, ReactNode } from 'react';
 import { useI18n } from '../lib/i18n/index.tsx';
 import type { DictKey } from '../lib/i18n/dict.ts';
@@ -313,6 +314,8 @@ export function Lobby({
             מוריד את שיעור ההתחלה. אחרי שהמשתמש כבר סרק את מה
             שהוא בא בשבילו, רצועה אחת היא סקרנות ולא הפרעה. */}
         <div className="relative z-[2] px-3 pt-3">
+          <NextDoorClip nowMs={nowMs} fixtureIds={fixtures.map((f) => f.id)} place="lobby" />
+          <DoorProse nowMs={nowMs} fixtures={fixtures} className="pt-3" />
         </div>
 
         </div>
@@ -325,7 +328,8 @@ export function Lobby({
               קודם היו כאן שתי שורות שאומרות את אותו דבר: "הובא
               לדפוס ע״י DubelTeam" ומתחתיה "נבנה על ידי Dubel
               Team". שתי חתימות של אותה חברה בתחתית אותו עמוד. */}
-          <DubelCredit />
+          <HouseLine nowMs={nowMs} />
+          <div className="pt-3"><DubelCredit /></div>
           <p className="pt-2 text-[9.5px] italic leading-[1.7]" style={{ color: NP.inkFaint }}>
             {/* ★ הערת המחזור. אותה הערה לכולם — ראו `lib/pressNotes.ts`. */}
             {pressNote(gameweekNumber)}
