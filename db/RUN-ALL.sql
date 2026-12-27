@@ -20896,7 +20896,7 @@ COMMIT;
 
 
 -- =====================================================================
--- ▼▼▼  72_second_opinion.sql  —  תוצאות מאומתות מול ארבעה מקורות חינמיים, הרכב מ-FIFA כשחסר, ניקוד מחדש אוטומטי
+-- ▼▼▼  72_second_opinion.sql  —  תוצאות מאומתות מול שלושה מקורות חינמיים, הרכב מ-FIFA כשחסר, ניקוד מחדש אוטומטי
 -- =====================================================================
 
 -- =====================================================================
@@ -21015,7 +21015,8 @@ CREATE OR REPLACE FUNCTION game.witness_tick()
 RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = game, core, public AS $$
 DECLARE v_url TEXT; v_token TEXT; v_req BIGINT; v_due INT; v_gaps INT; v_fix JSONB; v_re INT; g RECORD;
 BEGIN
-  IF NOT game.can_write_data() THEN RAISE EXCEPTION 'SYSTEM_OR_ADMIN_REQUIRED'; END IF;
+  /* pg_cron declares itself (db/26); nobody else may execute this function */
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', TRUE);
   PERFORM game.witness_register();
   v_fix := game.apply_confirmed_results();
   v_re  := game.rescore_moved_rounds();

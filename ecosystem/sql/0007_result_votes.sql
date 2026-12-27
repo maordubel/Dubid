@@ -1,7 +1,7 @@
 -- ecosystem 0007 · result votes (contract v11, 27.12.2026)
 -- One provider can be down, and it can be quietly wrong: for two months a half-time score was stored as a final
--- result. Every finished match either game cares about is now checked against four free sources that need no key
--- (365scores, FIFA, LiveScore, ESPN). Two equal final votes, with no equal-sized camp against them, are a result.
+-- result. Every finished match either game cares about is now checked against three free sources that need no key
+-- (365scores, FIFA, LiveScore). Two equal final votes, with no equal-sized camp against them, are a result.
 -- The key is the 365scores game id, which both games already hold. Rows live 21 days (about 60 matches a week,
 -- well under 1 MB). Idempotent: safe to run again.
 
@@ -18,7 +18,7 @@ create index if not exists result_watch_kickoff_idx on core.result_watch (kickof
 
 create table if not exists core.result_votes (
   ref        text not null references core.result_watch(ref) on delete cascade,
-  source     text not null check (source in ('scores365','fifa','livescore','espn')),
+  source     text not null check (source in ('scores365','fifa','livescore')),
   their_ref  text,
   final      boolean not null default false,
   hg         smallint,

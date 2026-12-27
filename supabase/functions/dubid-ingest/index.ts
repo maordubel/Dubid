@@ -1263,13 +1263,12 @@ export function hebrewByShirt(
  *
  *   fifa       api.fifa.com calendar      all our leagues and cups; also line-ups, goals, assists, cards
  *   livescore  prod-public-api.livescore  all our leagues and cups
- *   espn       site.api.espn.com          England, Spain, Greece, UEFA (not Israel)
  *
  * Rules: a source votes only when it says, in its own final status, that regular time is over.
  * A source that is late abstains; it does not disagree. Two equal votes are a result.
  */
 
-export type SecondSource = 'fifa' | 'livescore' | 'espn' | 'scores365';
+export type SecondSource = 'fifa' | 'livescore' | 'scores365';
 
 export interface Vote {
   source: SecondSource;
@@ -1342,28 +1341,6 @@ export function livescoreVotes(payload: any): Vote[] {
   return out;
 }
 
-/* ── espn ─────────────────────────────────────────────────────────── */
-export const espnDayUrl = (day: string) =>
-  `https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?dates=${day.replaceAll('-', '')}&limit=400`;
-
-export function espnVotes(payload: any): Vote[] {
-  const out: Vote[] = [];
-  for (const e of payload?.events ?? []) {
-    const c = e?.competitions?.[0];
-    const h = c?.competitors?.find((x: any) => x?.homeAway === 'home');
-    const a = c?.competitors?.find((x: any) => x?.homeAway === 'away');
-    const kickoff = Date.parse(e?.date ?? '');
-    if (!h || !a || !Number.isFinite(kickoff)) continue;
-    const hg = goalsOf(h.score), ag = goalsOf(a.score);
-    out.push({
-      source: 'espn', ref: String(e.id), home: String(h.team?.displayName ?? ''), away: String(a.team?.displayName ?? ''),
-      homeId: String(h.team?.id ?? ''), awayId: String(a.team?.id ?? ''), kickoff,
-      final: e?.status?.type?.name === 'STATUS_FULL_TIME' && hg !== null && ag !== null, hg, ag,
-    });
-  }
-  return out;
-}
-
 /* ── which of their matches is ours ───────────────────────────────── */
 const DROP = new Set(['fc', 'afc', 'cf', 'sc', 'ac', 'as', 'cd', 'ud', 'rc', 'rcd', 'ca', 'fk', 'the', 'and', 'of', 'club', 'de', 'f', 'c', '1908']);
 const tokens = (s: string) => {
@@ -1403,9 +1380,13 @@ export function findVote(w: Watched, votes: Vote[]): Vote | null {
   return ranked.length === 1 ? ranked[0]!.v : null;
 }
 
-/* ── the primary, re-read in its light form (3 KB), so it votes too ── */
-export const s365LightUrl = (ref: string) =>
-  `https://webws.365scores.com/web/games/?appTypeId=5&langId=1&timezoneName=UTC&games=${encodeURIComponent(ref)}`;
+/* ── the primary, re-read by day and league (2 KB a match), so it votes too ── */
+/** Every competition either game plays: IL league, State Cup, Toto Cup, EN, ES, GR and the three UEFA cups. */
+const S365_COMPETITIONS = '7,11,42,49,84,546,572,573,7685';
+export const s365DayUrl = (day: string) => {
+  const d = day.split('-').reverse().join('/');
+  return `https://webws.365scores.com/web/games/?appTypeId=5&langId=1&timezoneName=UTC&competitions=${S365_COMPETITIONS}&startDate=${d}&endDate=${d}`;
+};
 
 export function s365Vote(payload: any, ref: string): Vote | null {
   const g = (payload?.games ?? []).find((x: any) => String(x?.id) === ref);
@@ -1427,13 +1408,16 @@ export async function collectVotes(http: Http, watched: Watched[]): Promise<{
   const down: string[] = [];
   const out: Array<{ watch: Watched; vote: Vote }> = [];
   const sources: Array<[SecondSource, (d: string) => string, (p: any) => Vote[]]> = [
-    ['fifa', fifaDayUrl, fifaVotes], ['livescore', livescoreDayUrl, livescoreVotes], ['espn', espnDayUrl, espnVotes],
+    ['fifa', fifaDayUrl, fifaVotes], ['livescore', livescoreDayUrl, livescoreVotes],
   ];
-  for (const w of watched) {
+  for (const day of days) {
     try {
-      const vote = s365Vote(await http(s365LightUrl(w.ref)), w.ref);
-      if (vote) out.push({ watch: w, vote });
-    } catch (err) { down.push(`scores365 ${w.ref}: ${String(err).slice(0, 80)}`); }
+      const payload = await http(s365DayUrl(day));
+      for (const w of watched) {
+        const vote = new Date(w.kickoff).toISOString().slice(0, 10) === day ? s365Vote(payload, w.ref) : null;
+        if (vote) out.push({ watch: w, vote });
+      }
+    } catch (err) { down.push(`scores365 ${day}: ${String(err).slice(0, 80)}`); }
   }
   await Promise.all(sources.map(async ([name, url, parse]) => {
     for (const day of days) {
@@ -2133,7 +2117,7 @@ Deno.serve(async (req) => {
 
   /**
    * `phase: 'witness'` — the second opinion (db/72, ecosystem/feed/second.ts).
-   * Reads the finished matches both games are waiting to have confirmed, asks four free sources, stores what
+   * Reads the finished matches both games are waiting to have confirmed, asks three free sources, stores what
    * each one said (the database corrects a wrong result from them), and fills a missing team sheet from FIFA.
    */
   if ((phase as string) === 'witness') {

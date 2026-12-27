@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { collectVotes, espnVotes, fifaPlayerStats, fifaVotes, findVote, livescoreVotes, s365Vote } from '../ecosystem/feed/second.ts';
+import { collectVotes, fifaPlayerStats, fifaVotes, findVote, livescoreVotes, s365Vote } from '../ecosystem/feed/second.ts';
 
 const KO = '2026-12-27T14:00:00Z';
 const name = (n: string) => [{ Description: n }];
@@ -10,9 +10,6 @@ const fifa = (over: any = {}) => ({ Results: [{ IdCompetition: '1', IdSeason: 's
   HomeTeamScore: 1, AwayTeamScore: 3, MatchStatus: 0, ResultType: 1, ...over }] });
 const live = (Eps: string) => ({ Stages: [{ Events: [{ Eid: '9', Esd: 20261227140000, Eps, Tr1: '1', Tr2: '3',
   T1: [{ ID: '1', Nm: 'Coventry City' }], T2: [{ ID: '2', Nm: 'Chelsea' }] }] }] });
-const espn = (st: string) => ({ events: [{ id: '7', date: '2026-12-27T14:00Z', status: { type: { name: st } }, competitions: [{ competitors: [
-  { homeAway: 'home', score: '1', team: { id: '1', displayName: 'Coventry City' } },
-  { homeAway: 'away', score: '3', team: { id: '2', displayName: 'Chelsea' } }] }] }] });
 const game = (statusGroup: number, statusText: string) => ({ games: [{ id: 5, startTime: KO, statusGroup, statusText, gameTimeAndStatusDisplayType: 1,
   homeCompetitor: { id: 1, name: 'Coventry', score: 0 }, awayCompetitor: { id: 2, name: 'Chelsea', score: 1 } }] });
 const watch = { ref: '5', home: 'Coventry', away: 'Chelsea', kickoff: KO };
@@ -24,8 +21,6 @@ test('a source votes only when it says regular time is over', () => {
   assert.equal(livescoreVotes(live('FT'))[0]!.final, true);
   assert.equal(livescoreVotes(live('HT'))[0]!.final, false);
   assert.equal(livescoreVotes(live('AET'))[0]!.final, false);
-  assert.equal(espnVotes(espn('STATUS_FULL_TIME'))[0]!.final, true);
-  assert.equal(espnVotes(espn('STATUS_HALFTIME'))[0]!.final, false);
   assert.equal(s365Vote(game(3, 'Halftime'), '5')!.final, false, 'the half-time bug of autumn 2026');
   assert.equal(s365Vote(game(4, 'Ended'), '5')!.final, true);
 });
@@ -45,10 +40,10 @@ test('our match is found by kick-off and names, and an unsure match gets no vote
 test('a source that is down is reported and the others still vote', async () => {
   const http = async (u: string) => {
     if (u.includes('fifa')) throw new Error('HTTP 503');
-    return u.includes('livescore') ? live('FT') : u.includes('espn') ? espn('STATUS_FULL_TIME') : game(4, 'Ended');
+    return u.includes('livescore') ? live('FT') : game(4, 'Ended');
   };
   const got = await collectVotes(http, [watch]);
-  assert.deepEqual(got.votes.map((v) => v.vote.source).sort(), ['espn', 'livescore', 'scores365']);
+  assert.deepEqual(got.votes.map((v) => v.vote.source).sort(), ['livescore', 'scores365']);
   assert.equal(got.down.length, 1);
 });
 

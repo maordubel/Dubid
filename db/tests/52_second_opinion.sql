@@ -22,16 +22,15 @@ BEGIN
   ASSERT NOT EXISTS (SELECT 1 FROM shared.witness_due(60) d WHERE d.ref = v_ref), 'just checked: not due again';
 
   PERFORM shared.record_votes(ARRAY[v_ref], jsonb_build_array(
-    jsonb_build_object('ref', v_ref, 'source', 'espn', 'final', FALSE, 'hg', 0, 'ag', 1),
+    jsonb_build_object('ref', v_ref, 'source', 'scores365', 'final', FALSE, 'hg', 0, 'ag', 1),
     jsonb_build_object('ref', v_ref, 'source', 'livescore', 'final', TRUE, 'hg', 1, 'ag', 3)));
   v := game.apply_confirmed_results();
   ASSERT (SELECT home_goals = 1 AND away_goals = 3 FROM core.weekly_matches WHERE id = v_m), 'two votes correct the half-time score';
   ASSERT EXISTS (SELECT 1 FROM game.audit_logs WHERE action = 'result_corrected' AND entity_id = v_m::TEXT), 'and it is on record';
 
   PERFORM shared.record_votes(ARRAY[v_ref], jsonb_build_array(
-    jsonb_build_object('ref', v_ref, 'source', 'espn', 'final', TRUE, 'hg', 2, 'ag', 3),
-    jsonb_build_object('ref', v_ref, 'source', 'scores365', 'final', TRUE, 'hg', 2, 'ag', 3)));
+    jsonb_build_object('ref', v_ref, 'source', 'livescore', 'final', TRUE, 'hg', 2, 'ag', 3)));
   SELECT * INTO r FROM shared.v_confirmed_results WHERE ref = v_ref;
-  ASSERT NOT r.confirmed, 'two against two is not a result';
+  ASSERT NOT r.confirmed, 'one against one is not a result';
 END $$;
 ROLLBACK;

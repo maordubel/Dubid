@@ -361,7 +361,7 @@ Deno.serve(async (req) => {
 
   /**
    * `phase: 'witness'` — the second opinion (db/72, ecosystem/feed/second.ts).
-   * Reads the finished matches both games are waiting to have confirmed, asks four free sources, stores what
+   * Reads the finished matches both games are waiting to have confirmed, asks three free sources, stores what
    * each one said (the database corrects a wrong result from them), and fills a missing team sheet from FIFA.
    */
   if ((phase as string) === 'witness') {
