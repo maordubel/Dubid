@@ -41,7 +41,8 @@ export function RoundTracker({ brief }: { brief: RoundBrief }) {
           {brief.facts.map((f) => (
             <div key={f.label} className="flex items-baseline justify-between gap-3 text-[12px]">
               <dt style={{ color: NP.inkFaint }}>{f.label}</dt>
-              <dd className="num font-bold" style={{ color: NP.ink }}>{f.value}</dd>
+              {/* ★ `.num` מכריח ltr: «7 מתוך 7» הוצג «מתוך 7 7». כיוון הערך = כיוון הדף. */}
+              <dd className="num font-bold" style={{ color: NP.ink, direction: 'inherit' }}>{f.value}</dd>
             </div>
           ))}
         </dl>

@@ -75,6 +75,7 @@ export function AppShell({
             ].join(' ')}
           >
             {children}
+            {!fill && <div id="promo-slot" />}
           </main>
 
           {aside ? (

@@ -41,6 +41,22 @@ export interface Scores365Config {
 const S365_BASE = 'https://webws.365scores.com/web';
 
 /**
+ * The ONE answer to "is this 365scores game over?".
+ *
+ * ★ 27.12.2026: `gameTimeAndStatusDisplayType === 1` means "show the status text instead of
+ *   the clock", which is true at full time AND AT HALF-TIME (statusGroup 3, "Halftime").
+ *   Reading it as "ended" settled matches on the half-time score and cached the half-time
+ *   payload for six hours. statusGroup decides; the other fields count only when it is absent.
+ */
+export function ended365(game: any): boolean {
+  if (!game) return false;
+  const group = num(game.statusGroup);
+  if (group > 0) return group === 4;
+  if (/half|break|interval/i.test(String(game.statusText ?? ''))) return false;
+  return num(game.winner) > 0 || game.gameTimeAndStatusDisplayType === 1;
+}
+
+/**
  * ★ טבלת הסטטוסים היא **שמרנית בכוונה**: כל מה שלא מזוהה
  *   בוודאות כ"הסתיים" חוזר כ-'scheduled'. מקור גיבוי שמכריז
  *   בטעות "הסתיים" יגרום לסגירת מחזור מוקדמת, וזה הנזק הגדול
@@ -54,13 +70,9 @@ export function map365Status(game: any): FixtureStatus {
   const text = String(game?.statusText ?? '');
   const noScore = typeof game?.homeCompetitor?.score === 'number' && game.homeCompetitor.score < 0
     && typeof game?.awayCompetitor?.score === 'number' && game.awayCompetitor.score < 0;
-  if (/postpon|cancel|abandon|suspend/i.test(text)) return /abandon/i.test(text) ? 'abandoned' : 'postponed';
+  if (/postpon|cancel|aband|suspend/i.test(text)) return /aband/i.test(text) ? 'abandoned' : 'postponed';
   if (group === 4 && noScore && num(game?.winner) <= 0) return 'postponed';
-  const ended = game?.gameTimeAndStatusDisplayType === 1
-    || group === 4
-    || num(game?.winner) > 0;
-
-  if (ended) return 'finished';
+  if (ended365(game)) return 'finished';
   if (group === 3 || num(game?.gameTime) > 0) return 'live';
   return 'scheduled';
 }
@@ -347,8 +359,8 @@ export function createScores365(http: Http, cfg: Scores365Config): Provider & {
   /**
    * ★ `results` מחזיר רק את העמוד האחרון (שבעה משחקים). מחזור ישן —
    *   השלמה של מחזור 5 ב-17.10 — נמצא בעמודים הקודמים, שמקושרים
-   *   ב-`paging.previousPage`. עוקבים עד שרואים מחזור נמוך מהמבוקש
-   *   או עונה אחרת (אותו עמוד עשוי להכיל שתיהן), ולא יותר מ-6 עמודים.
+   *   ב-`paging.previousPage`. עוקבים עד עמוד שרובו נמוך מהמבוקש
+   *   או עונה אחרת (אותו עמוד עשוי להכיל שתיהן), ולא יותר מ-8 עמודים.
    */
   async function games(downToRound?: number): Promise<any[]> {
     const origin = new URL(base).origin;
@@ -363,20 +375,20 @@ export function createScores365(http: Http, cfg: Scores365Config): Provider & {
     const season = Math.max(0, ...out.map((g) => num(g?.seasonNum)));
 
     let prev: string | undefined = first?.paging?.previousPage;
-    for (let i = 0; downToRound !== undefined && prev && i < 6; i++) {
-      const lowest = Math.min(
-        Number.POSITIVE_INFINITY,
-        ...out.filter((g) => num(g?.seasonNum) === season && num(g?.roundNum) > 0)
-              .map((g) => num(g.roundNum)),
-      );
-      if (lowest < downToRound) break;
-      const page = await http(`${origin}${prev}`).catch(() => null);
-      if (!page) break;
-      const games = (Array.isArray(page.games) ? page.games : [])
+    let page: any[] = Array.isArray(first?.games) ? first.games : [];
+    for (let i = 0; downToRound !== undefined && prev && i < 8; i++) {
+      /* ★ עוצרים כשרוב העמוד ישן מהמבוקש, לא כשמשחק אחד ישן: משחק חוזר ממחזור 2
+         שנערך בדצמבר עצר את הדפדוף, ומחזור 11 חזר ריק. */
+      const rounds = page.map((g) => num(g?.roundNum)).filter((r) => r > 0);
+      const older = rounds.filter((r) => r < downToRound).length;
+      if (older > 0 && older * 2 >= rounds.length) break;
+      const next = await http(`${origin}${prev}`).catch(() => null);
+      if (!next) break;
+      page = (Array.isArray(next.games) ? next.games : [])
         .filter((g: any) => num(g?.seasonNum) === season);
-      if (games.length === 0) break;            // עברנו לעונה קודמת
-      out.push(...games);
-      prev = page?.paging?.previousPage;
+      if (page.length === 0) break;            // עברנו לעונה קודמת
+      out.push(...page);
+      prev = next?.paging?.previousPage;
     }
     return out;
   }

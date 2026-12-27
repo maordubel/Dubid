@@ -7,7 +7,7 @@
  * שיתחבר API כדורגל. שני החלקים חיים עכשיו באותו קוד, אותו מנוע ניקוד,
  * אותה שפת עיצוב — לא שתי אפליקציות מודבקות זו לזו.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useI18n } from './lib/i18n/index.tsx';
 import { tr, activeLocale } from './lib/i18n/dict.ts';
 import { INTL_TAG, splitAt } from './lib/i18n/lazy.ts';
@@ -33,8 +33,8 @@ import { GameweekStatus, isSubmissionOpen, type Gameweek } from './lib/gameweek.
 import { serverNow } from './lib/serverTime.ts';
 import { SquadPicker, type PoolPlayer, type TeamMeta } from './components/SquadPicker.tsx';
 import { ShareCard } from './components/ShareCard.tsx';
+import { NextRoundCard } from './components/NextRoundCard.tsx';
 import { PublicBoard } from './components/PublicBoard.tsx';
-import { AdminPanel } from './components/AdminPanel.tsx';
 import { AccountSheet } from './components/AccountSheet.tsx';
 import { RegisterNudge, readDismissed } from './components/RegisterNudge.tsx';
 import { shouldNudge, shouldOfferPass, PASS_OFFERED_KEY } from './lib/nudge.ts';
@@ -63,6 +63,7 @@ import { LEAGUE, TEAMS, PLAYERS, shortName, TEAM_BY_ID } from './data/squads.ts'
 import {
   GAMEWEEK, GAMEWEEK_DEADLINE, FIRST_KICKOFF, OPPONENT_BY_TEAM,
   FIXTURES, kickoffTimeLabel, localizedRoundLabel,
+  fixtureScore,
 } from './data/fixtures.ts';
 import { resolveRules, IL_PREMIER, DUBID_5X5, DUBID_5X5_BUDGET } from './lib/scoring/rules.ts';
 import { scoreLineup } from './lib/scoring/engine.ts';
@@ -98,6 +99,9 @@ import { computeGameStatus, type GameStatus } from './lib/gameStatus.ts';
 import type { PlayerPerformance, TeamOutcome } from './lib/scoring/types.ts';
 import type { RuleSet } from './lib/scoring/rules.ts';
 import type { ShareCardData } from './lib/shareCard.ts';
+
+/* ★ לוח הניהול נטען רק ב-/admin — שחקן לא מוריד קוד שהוא לא יראה. */
+const AdminPanel = lazy(() => import('./components/AdminPanel.tsx').then((m) => ({ default: m.AdminPanel })));
 
 type Mode = 'full' | 'five';
 
@@ -193,6 +197,7 @@ export function App() {
   const admin = useAdminRoute();
   if (admin) {
     return (
+      <Suspense fallback={null}>
       <AdminPanel
         onExit={() => {
           // יוצאים משתי הכתובות גם יחד, אחרת חזרה לאפליקציה
@@ -204,6 +209,7 @@ export function App() {
           window.dispatchEvent(new Event('popstate'));
         }}
       />
+      </Suspense>
     );
   }
   return <MainApp />;
@@ -668,6 +674,7 @@ function MainApp() {
   const [prevRound, setPrevRound] = useState<{ number: number; points: number | null; rank: number | null } | null>(null);
   useEffect(() => {
     let off = false;
+    if (!identity?.id) return;
     void myProfile().then((p) => {
       if (off || !p) return;
       const rows = p.history.filter((h) => h.gwNumber < lobbyGameweek.number && h.points !== null);
@@ -678,7 +685,7 @@ function MainApp() {
       setPrevRound({ number: best.gwNumber, points: best.points, rank: best.rank });
     });
     return () => { off = true; };
-  }, [lobbyGameweek.number, results.published]);
+  }, [identity?.id, lobbyGameweek.number, results.published]);
 
   const roundBrief = useMemo(() => describeRound({
     number: lobbyGameweek.number,
@@ -706,6 +713,7 @@ function MainApp() {
       awayShort: TEAM_BY_ID.get(f.awayTeamId)?.short ?? f.awayTeamId,
       dayLabel: f.dayLabel,
       timeLabel: kickoffTimeLabel(f.kickoff, f.timeConfirmed),
+      score: fixtureScore(f.id),
     })),
     [liveVersion],
   );
@@ -960,6 +968,7 @@ function MainApp() {
         myRank={myStanding.rank}
         myPoints={myStanding.points}
         roundBrief={roundBrief}
+        roundCode={gwCode()}
         pulse={pulse}
         fixtures={lobbyFixtures}
         onPlay={goToMode}
@@ -1050,6 +1059,19 @@ function MainApp() {
             onShare={() => { setRevealBack('lineup'); setReveal(buildReveal(entry)); }}
             mode={entry.mode}
           />
+        ) : roundUse !== 'build' ? (
+          /* ★ מחזור סגור בלי הגשה: לא מגרש ריק שאי אפשר להגיש ממנו, אלא מתי חוזרים ולאן הולכים. */
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="mx-auto w-full max-w-lg pb-6 pt-4 text-center">
+              <h2 className="font-press text-[22px] font-black text-chalk">{t('round.closedTitle', { n: lobbyGameweek.number })}</h2>
+              <p className="mx-6 mt-1 text-[13px] leading-snug text-chalk-2">{t('round.closedBody')}</p>
+              <div className="mt-3 text-start"><NextRoundCard code={gwCode()} nowMs={nowMs} /></div>
+              <button type="button" onClick={() => setTab('leaderboard')}
+                      className="tap mt-4 min-h-[44px] rounded-full bg-gradient-to-b from-gold-light to-gold px-7 font-poster text-[14px] text-gold-ink">
+                {t('round.closedCta')}
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="relative flex min-h-0 flex-1 flex-col">
             {mode === 'full' && resolved.isDemo && capacityIssue && (

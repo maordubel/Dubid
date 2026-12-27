@@ -55,6 +55,7 @@ import {
 import type { ModeId } from '../lib/events/bus.ts';
 import { modeTheme } from '../lib/modeTheme.ts';
 import { NIGHT_PRESS as NP, MISREGISTER } from '../lib/pressPalette.ts';
+import { NextRoundCard } from './NextRoundCard.tsx';
 import { RoundTracker } from './RoundTracker.tsx';
 import type { RoundBrief } from '../lib/roundPhase.ts';
 import { pressNote } from '../lib/pressNotes.ts';
@@ -89,6 +90,8 @@ export interface LobbyFixture {
   awayShort: string;
   dayLabel: string;
   timeLabel: string;
+  /** תוצאה מהשרת; `null` לפני הפתיחה. */
+  score?: [number, number] | null;
 }
 
 export interface LobbyProps {
@@ -111,6 +114,8 @@ export interface LobbyProps {
   gameweekNumber?: number;
   /** ★ באיזה שלב המחזור ומה עושים עכשיו (`describeRound`). */
   roundBrief?: RoundBrief;
+  /** קוד המחזור הפעיל — ממנו נגזר כרטיס \"המחזור הבא\". */
+  roundCode?: string;
   /** ★ FOMO: דופק המחזור (round_pulse). */
   pulse?: RoundPulse | null;
 }
@@ -121,7 +126,7 @@ export function Lobby({
   gameweek, nowMs, modes, displayName, entrants, leagueCount,
   myRank, myPoints, fixtures = [],
   onPlay, onLeagues, onLeaderboard, onAccount, identity = null, nudge,
-  gameweekNumber = gameweek.number, roundBrief, pulse = null,
+  gameweekNumber = gameweek.number, roundBrief, roundCode = '', pulse = null,
 }: LobbyProps) {
   const { t, locale } = useI18n();
   /**
@@ -144,7 +149,7 @@ export function Lobby({
 
   return (
     <div className="min-h-full" style={{ background: NP.paperDeep }}>
-      <div className="relative mx-auto w-full max-w-lg overflow-hidden lg:max-w-2xl"
+      <div className="relative mx-auto w-full max-w-lg overflow-hidden lg:max-w-5xl"
            style={pageSurface}>
         <PaperTexture />
 
@@ -173,7 +178,7 @@ export function Lobby({
         <div className="relative z-[2] flex items-center justify-between gap-2 px-3 pt-1">
           <BackToFanLife />
           <span className="flex-1" />
-          <LanguagePicker />
+          <LanguagePicker className="lg:hidden" />
         </div>
 
         <Rule weight="top" />
@@ -228,14 +233,20 @@ export function Lobby({
           kicker={content('lobby.hero.kicker')}
         />
 
+        {/* ★ דסקטופ: עיתון פתוח — שני עמודים משני צדי הקיפול. נייד: עמוד אחד, אותו סדר. */}
+        <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-8 lg:px-3 lg:pt-3">
+        <div className="min-w-0">
         {/* ★ FOMO: מי כבר בפנים — מספרים אמיתיים מהשרת, בלי ההרכבים. */}
         <TheWire pulse={pulse} open={open} nowMs={nowMs} onReveal={onLeaderboard} />
 
         {roundBrief && <RoundTracker brief={roundBrief} />}
+        {!open && roundCode && <NextRoundCard code={roundCode} nowMs={nowMs} />}
 
         <PressPhoto gameweekNumber={gameweekNumber} />
 
-        <Ornament />
+        </div>
+        <div className="min-w-0">
+        <div className="lg:hidden"><Ornament /></div>
 
         {/* ═══════════ הכתבות — מצבי המשחק ═══════════ */}
         <section className="relative z-[2] px-3" aria-label={t('lobby.modes.aria')}>
@@ -264,7 +275,7 @@ export function Lobby({
               <p className="px-2 pt-1 text-[11.5px]" style={{ color: NP.inkFaint }}>
                 {t('lobby.noFixtures')}
               </p>
-            ) : fixtures.slice(0, 4).map((f) => (
+            ) : fixtures.map((f) => (
               <li key={f.id} className="flex items-baseline gap-1.5 px-2 py-[3px] text-[11.5px]">
                 <span className="flex min-w-0 shrink items-center gap-1">
                   <TeamTag teamId={f.homeTeamId} short={f.homeShort} size="xs" />
@@ -272,9 +283,14 @@ export function Lobby({
                   <TeamTag teamId={f.awayTeamId} short={f.awayShort} size="xs" />
                 </span>
                 <span className="press-lead" aria-hidden="true" />
-                <span className="num shrink-0 text-[11px] font-bold" style={{ color: NP.goldLight }}>
-                  {f.timeLabel}
-                </span>
+                {/* ★ flex בלי `num` על העטיפה: התוצאה בסדר של שמות הקבוצות, בכל שפה. */}
+                {f.score ? (
+                  <span className="inline-flex shrink-0 gap-1 text-[12px] font-black" style={{ color: NP.ink }}>
+                    <span className="num">{f.score[0]}</span><span className="opacity-40">:</span><span className="num">{f.score[1]}</span>
+                  </span>
+                ) : (
+                  <span className="num shrink-0 text-[11px] font-bold" style={{ color: NP.goldLight }}>{f.timeLabel}</span>
+                )}
               </li>
             ))}
           </Column>
@@ -297,6 +313,9 @@ export function Lobby({
             מוריד את שיעור ההתחלה. אחרי שהמשתמש כבר סרק את מה
             שהוא בא בשבילו, רצועה אחת היא סקרנות ולא הפרעה. */}
         <div className="relative z-[2] px-3 pt-3">
+        </div>
+
+        </div>
         </div>
 
         {/* ═══════════ בית הדפוס ═══════════ */}
@@ -906,6 +925,7 @@ function LeaderRow({ label, value }: { label: string; value: string }) {
 function SectionTile({
   label, hint, icon, onClick,
 }: { label: string; hint: string; icon: ReactNode; onClick: () => void }) {
+  const { dir } = useI18n();
   return (
     <button
       onClick={onClick}
@@ -924,7 +944,7 @@ function SectionTile({
         className="absolute bottom-2 text-[13px] leading-none"
         style={{ insetInlineEnd: 10, color: NP.goldDeep }}
       >
-        ‹
+        {dir === 'rtl' ? '‹' : '›'}
       </span>
     </button>
   );

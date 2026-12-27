@@ -20658,6 +20658,417 @@ COMMIT;
 
 
 -- =====================================================================
+-- ▼▼▼  71_never_stuck.sql  —  מחזור לא נתקע לעולם: שחקן לא ממופה מתבגר ל-DNP, מחזור ישן לא חוסם את הבא, קצב קליטה לכל ליגה בנפרד
+-- =====================================================================
+
+-- =====================================================================
+--  db/71_never_stuck.sql — a round never stays stuck, and ingest stays quiet
+-- =====================================================================
+--  Found on 27.12.2026: Israel round 10 and Spain round 11 sat in `scoring`
+--  since the start of November because ONE picked player in each had no provider
+--  link. That raised a permanent block alert, and because auto_advance refuses to
+--  open a round while an earlier one is unfinished, eleven rounds were never
+--  playable. The same stuck rounds kept ingest running every ten minutes, for all
+--  four leagues, around the clock.
+--
+--   §1 A picked player who cannot be found on a full team sheet did not play.
+--      24 hours after the last kick-off that becomes a recorded DNP (audited and
+--      warned, never silent). Without a team sheet we wait 72 hours.
+--   §2 An earlier round blocks the next one only while its own matches are still
+--      being played, and never when the next deadline is less than 36 hours away.
+--   §3 Each league is fetched when IT needs it: every tick around its matches,
+--      hourly while a round waits for scoring, every six hours otherwise.
+-- =====================================================================
+BEGIN;
+SET search_path = game, core, public;
+
+-- ---------------------------------------------------------------------
+-- §1 · coverage: unmapped players age into DNP instead of blocking forever
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION game.ingest_check_lineup_coverage(p_gw_code TEXT)
+RETURNS INTEGER
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = core, game, public
+SET statement_timeout = '60s'
+AS $$
+DECLARE v_gw UUID; v_missing JSONB; v_n INT; v_last TIMESTAMPTZ; v_aged JSONB;
+BEGIN
+  SELECT id INTO v_gw FROM game.gameweeks WHERE code = p_gw_code;
+  IF v_gw IS NULL THEN RETURN 0; END IF;
+
+  SELECT max(kickoff_at) INTO v_last FROM core.weekly_matches
+   WHERE gameweek_id = v_gw AND status NOT IN ('postponed','abandoned');
+
+  /* linked to the provider, the team sheet is in, and he is not on it → DNP now.
+     Not linked → the same conclusion, once the sheet has had 24 hours to settle;
+     no sheet at all → 72 hours. */
+  WITH picked AS (
+    SELECT DISTINCT s.player_id, s.team_id
+      FROM game.user_lineups ul
+      JOIN game.user_lineup_slots s ON s.lineup_id = ul.id
+     WHERE ul.gameweek_id = v_gw AND ul.status IN ('submitted','locked','scored')
+  ), judged AS (
+    SELECT m.id AS match_id, p.player_id, p.team_id,
+           EXISTS (SELECT 1 FROM core.external_refs r
+                    WHERE r.provider = 'scores365' AND r.entity_type = 'player'
+                      AND r.entity_id = p.player_id) AS linked,
+           (SELECT count(*) FROM core.player_match_stats x
+             WHERE x.match_id = m.id AND x.team_id = p.team_id) >= 11 AS sheet
+      FROM picked p
+      JOIN core.weekly_matches m
+        ON m.gameweek_id = v_gw AND m.status = 'finished'
+       AND (m.home_team_id = p.team_id OR m.away_team_id = p.team_id)
+     WHERE NOT EXISTS (SELECT 1 FROM core.player_match_stats x
+                        WHERE x.match_id = m.id AND x.player_id = p.player_id)
+  ), ins AS (
+    INSERT INTO core.player_match_stats (match_id, player_id, team_id, minutes, started, extra)
+    SELECT match_id, player_id, team_id, 0, FALSE,
+           CASE WHEN linked AND sheet THEN jsonb_build_object('auto_dnp', TRUE)
+                ELSE jsonb_build_object('auto_dnp', TRUE, 'reason',
+                       CASE WHEN sheet THEN 'not_on_team_sheet' ELSE 'no_team_sheet' END) END
+      FROM judged
+     WHERE (linked AND sheet)
+        OR (sheet     AND v_last < now() - INTERVAL '24 hours')
+        OR (NOT sheet AND v_last < now() - INTERVAL '72 hours')
+    ON CONFLICT (match_id, player_id) DO NOTHING
+    RETURNING player_id, extra
+  )
+  SELECT jsonb_agg(jsonb_build_object('player', core.ext_code('player', i.player_id),
+                                      'nameHe', pl.name_he, 'reason', i.extra->>'reason'))
+    INTO v_aged
+    FROM ins i JOIN core.players pl ON pl.id = i.player_id
+   WHERE i.extra ? 'reason';
+
+  IF v_aged IS NOT NULL THEN
+    INSERT INTO game.ingest_alerts (gw_code, kind, severity, detail)
+    VALUES (p_gw_code, 'aged_into_dnp', 'warn', jsonb_build_object('players', v_aged))
+    ON CONFLICT DO NOTHING;
+    INSERT INTO game.audit_logs (actor, action, entity, entity_id, new_value)
+    VALUES (game.actor_label(), 'auto_dnp_aged', 'gameweek', p_gw_code, jsonb_build_object('players', v_aged));
+  END IF;
+
+  /* what is still missing blocks, but only inside the window above */
+  WITH picked AS (
+    SELECT DISTINCT sl.player_id, sl.team_id
+      FROM game.user_lineups ul
+      JOIN game.user_lineup_slots sl ON sl.lineup_id = ul.id
+     WHERE ul.gameweek_id = v_gw AND ul.status IN ('submitted','locked','scored')
+  )
+  SELECT jsonb_agg(jsonb_build_object('player', core.ext_code('player', p.player_id), 'nameHe', pl.name_he)),
+         count(*)
+    INTO v_missing, v_n
+    FROM picked p
+    JOIN core.weekly_matches m
+      ON m.gameweek_id = v_gw AND m.status = 'finished'
+     AND (m.home_team_id = p.team_id OR m.away_team_id = p.team_id)
+    JOIN core.players pl ON pl.id = p.player_id
+   WHERE NOT EXISTS (SELECT 1 FROM core.player_match_stats s
+                      WHERE s.match_id = m.id AND s.player_id = p.player_id);
+  v_n := COALESCE(v_n, 0);
+
+  IF v_n > 0 THEN
+    INSERT INTO game.ingest_alerts (gw_code, kind, severity, detail)
+    VALUES (p_gw_code, 'unmapped_in_lineup', 'block',
+            jsonb_build_object('count', v_n, 'players', v_missing))
+    ON CONFLICT DO NOTHING;
+    UPDATE game.ingest_unmapped SET blocking = TRUE
+     WHERE resolved_at IS NULL AND entity_type = 'player';
+  ELSE
+    UPDATE game.ingest_alerts
+       SET cleared_at = now(), cleared_by = 'auto:dnp'
+     WHERE gw_code = p_gw_code AND kind = 'unmapped_in_lineup' AND cleared_at IS NULL;
+  END IF;
+
+  RETURN v_n;
+END;
+$$;
+
+-- ---------------------------------------------------------------------
+-- §2 · opening the next round
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION game.round_blocked_by_previous(p_gw UUID)
+RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = game, core, public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM game.gameweeks g
+      JOIN game.gameweeks p ON p.season_id = g.season_id AND p.number < g.number
+     WHERE g.id = p_gw
+       AND ( /* still taking picks: one open round at a time */
+             (p.status = 'open' AND p.lock_at > now())
+             /* still being played: its screen stays, unless the next deadline is close */
+          OR (p.status IN ('open','locked','live','scoring')
+              AND g.lock_at > now() + INTERVAL '36 hours'
+              AND (SELECT max(m.kickoff_at) FROM core.weekly_matches m
+                    WHERE m.gameweek_id = p.id
+                      AND m.status NOT IN ('postponed','abandoned')) > now() - INTERVAL '12 hours')));
+$$;
+REVOKE ALL ON FUNCTION game.round_blocked_by_previous(UUID) FROM PUBLIC, anon, authenticated;
+
+/* Patch the live auto_advance in place: only the condition changes. */
+DO $patch$
+DECLARE
+  v_def TEXT := replace(pg_get_functiondef('game.auto_advance()'::regprocedure), E'\r', '');
+  v_new TEXT;
+BEGIN
+  IF position('round_blocked_by_previous' IN v_def) > 0 THEN RETURN; END IF;
+  v_new := regexp_replace(v_def,
+    'AND NOT EXISTS \(SELECT 1 FROM game\.gameweeks p\s+WHERE p\.number < g\.number.*?''scoring''\)\)',
+    'AND NOT game.round_blocked_by_previous(g.id)');
+  IF v_new = v_def THEN RAISE EXCEPTION 'db/71: auto_advance condition not found'; END IF;
+  EXECUTE v_new;
+END
+$patch$;
+
+-- ---------------------------------------------------------------------
+-- §3 · per-league cadence
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION game.ingest_league_due(p_league_id UUID)
+RETURNS TEXT
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = game, core, public
+AS $$
+  WITH last_ok AS (
+    SELECT max(r.started_at) AS at
+      FROM game.ingest_runs r
+     WHERE r.status IN ('ok','partial')
+       AND r.gw_code LIKE COALESCE((SELECT s.gw_prefix FROM game.ingest_sources s
+                                     WHERE s.league_id = p_league_id), 'gw-') || '%'
+  ), age AS (SELECT COALESCE(now() - (SELECT at FROM last_ok), INTERVAL '365 days') AS a)
+  SELECT CASE
+    WHEN EXISTS (SELECT 1 FROM core.weekly_matches m
+                   JOIN game.gameweeks g ON g.id = m.gameweek_id
+                  WHERE g.league_id = p_league_id
+                    AND m.kickoff_at <= now()
+                    AND m.kickoff_at > now() - INTERVAL '4 hours') THEN 'match'
+    WHEN (SELECT a FROM age) >= INTERVAL '55 minutes'
+     AND EXISTS (SELECT 1 FROM game.gameweeks g
+                  WHERE g.league_id = p_league_id
+                    AND (g.status IN ('locked','live','scoring')
+                         OR (g.status = 'open' AND g.lock_at <= now()))) THEN 'round_pending'
+    WHEN (SELECT a FROM age) >= INTERVAL '6 hours' THEN 'heartbeat'
+  END;
+$$;
+REVOKE ALL ON FUNCTION game.ingest_league_due(UUID) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION game.ingest_should_run()
+RETURNS BOOLEAN
+LANGUAGE sql STABLE
+SET search_path = game, core, public
+AS $$
+  SELECT COALESCE((SELECT enabled FROM game.ingest_config WHERE id), FALSE)
+     AND EXISTS (SELECT 1 FROM game.ingest_sources i
+                  WHERE i.enabled AND game.ingest_league_due(i.league_id) IS NOT NULL);
+$$;
+
+/* Patch the live ingest_tick: a scheduled tick skips a league that is not due.
+   A tick somebody asked for (any origin but 'cron') still fetches every league. */
+DO $patch$
+DECLARE
+  v_def TEXT := replace(pg_get_functiondef('game.ingest_tick(text)'::regprocedure), E'\r', '');
+  v_new TEXT;
+BEGIN
+  IF position('ingest_league_due' IN v_def) > 0 THEN RETURN; END IF;
+  v_new := replace(v_def, E'LOOP\n    SELECT * INTO t FROM game.ingest_target(s.id);',
+    E'LOOP\n    CONTINUE WHEN COALESCE(p_origin, ''cron'') = ''cron'' AND game.ingest_league_due(s.id) IS NULL;\n    SELECT * INTO t FROM game.ingest_target(s.id);');
+  IF v_new = v_def THEN RAISE EXCEPTION 'db/71: ingest_tick loop not found'; END IF;
+  v_def := v_new;
+  v_new := replace(v_def, 'IF NOT game.ingest_should_run() THEN',
+    'IF NOT COALESCE((SELECT enabled FROM game.ingest_config WHERE id), FALSE)
+     OR (COALESCE(p_origin, ''cron'') = ''cron'' AND NOT game.ingest_should_run()) THEN');
+  IF v_new = v_def THEN RAISE EXCEPTION 'db/71: ingest_tick gate not found'; END IF;
+  EXECUTE v_new;
+END
+$patch$;
+
+/* The daily job was a second copy of the tick; the six-hour heartbeat covers it. */
+DO $cron$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
+    PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'dubid-ingest-daily';
+  END IF;
+END
+$cron$;
+
+COMMIT;
+
+
+-- =====================================================================
+-- ▼▼▼  72_second_opinion.sql  —  תוצאות מאומתות מול שלושה מקורות חינמיים, הרכב מ-FIFA כשחסר, ניקוד מחדש אוטומטי
+-- =====================================================================
+
+-- =====================================================================
+--  DUBID · db/72 — the second opinion
+--
+--  1. The results DUBID stores are confirmed against free sources
+--     (ecosystem/sql/0007 + ecosystem/feed/second.ts). A confirmed result
+--     corrects a wrong or missing one by itself.
+--  2. A finished match with no team sheet gets one from FIFA.
+--  3. Data that moved after publishing is re-scored by itself.
+--  Runs twice cleanly.
+-- =====================================================================
+BEGIN;
+SET search_path = game, core, public;
+
+/* §1 — register the matches DUBID needs confirmed */
+CREATE OR REPLACE FUNCTION game.witness_register()
+RETURNS INT LANGUAGE plpgsql SECURITY DEFINER SET search_path = game, core, public AS $$
+BEGIN
+  RETURN (SELECT shared.watch_results('dubid', COALESCE(jsonb_agg(jsonb_build_object(
+           'ref', r.external_id, 'home', h.name_en, 'away', a.name_en, 'kickoff', m.kickoff_at)), '[]'::jsonb))
+    FROM core.weekly_matches m
+    JOIN core.external_refs r ON r.provider = 'scores365' AND r.entity_type = 'match' AND r.entity_id = m.id
+    JOIN core.teams h ON h.id = m.home_team_id
+    JOIN core.teams a ON a.id = m.away_team_id
+   WHERE m.kickoff_at BETWEEN now() - INTERVAL '72 hours' AND now() + INTERVAL '6 hours'
+     AND m.status <> 'postponed');
+END $$;
+
+/* §2 — a confirmed result wins over a stored one */
+CREATE OR REPLACE FUNCTION game.apply_confirmed_results()
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = game, core, public AS $$
+DECLARE r RECORD; v_done JSONB := '[]'::jsonb;
+BEGIN
+  IF NOT game.can_write_data() THEN RAISE EXCEPTION 'SYSTEM_OR_ADMIN_REQUIRED'; END IF;
+  FOR r IN
+    SELECT m.id, g.id AS gw_id, g.code, g.status AS gw_status, m.status, m.home_goals, m.away_goals,
+           c.hg, c.ag, c.sources
+      FROM shared.v_confirmed_results c
+      JOIN core.external_refs x ON x.provider = 'scores365' AND x.entity_type = 'match' AND x.external_id = c.ref
+      JOIN core.weekly_matches m ON m.id = x.entity_id
+      JOIN game.gameweeks g ON g.id = m.gameweek_id
+     WHERE c.confirmed AND g.status <> 'archived'
+       AND m.status IN ('scheduled','live','finished')
+       AND (m.status <> 'finished' OR m.home_goals IS DISTINCT FROM c.hg OR m.away_goals IS DISTINCT FROM c.ag)
+  LOOP
+    UPDATE core.weekly_matches SET status = 'finished', home_goals = r.hg, away_goals = r.ag WHERE id = r.id;
+    UPDATE core.player_match_stats s
+       SET clean_sheet = (s.goals_conceded = 0 AND s.minutes > 0), updated_at = now()
+     WHERE s.match_id = r.id AND s.clean_sheet IS DISTINCT FROM (s.goals_conceded = 0 AND s.minutes > 0);
+    INSERT INTO game.audit_logs (actor, action, entity, entity_id, old_value, new_value)
+    VALUES ('system:witness', 'result_corrected', 'match', r.id::TEXT,
+            jsonb_build_object('gw', r.code, 'status', r.status, 'score', jsonb_build_array(r.home_goals, r.away_goals)),
+            jsonb_build_object('gw', r.code, 'status', 'finished', 'score', jsonb_build_array(r.hg, r.ag), 'sources', r.sources));
+    v_done := v_done || jsonb_build_object('gw', r.code, 'published', r.gw_status = 'published', 'match', r.id, 'score', r.hg || '-' || r.ag);
+  END LOOP;
+
+  /* a source's own quarrel (score against its events) stops blocking once the score is confirmed for 24 hours */
+  UPDATE game.ingest_alerts a SET cleared_at = now(), cleared_by = 'auto:confirmed_by_sources'
+   WHERE a.cleared_at IS NULL AND a.kind = 'source_disagreement' AND a.severity = 'block'
+     AND EXISTS (SELECT 1 FROM shared.v_confirmed_results c
+                  WHERE c.confirmed AND c.ref = a.detail->>'match' AND c.kickoff < now() - INTERVAL '24 hours');
+  RETURN v_done;
+END $$;
+
+/* §3 — finished matches whose team sheet never arrived, and where FIFA can be asked for it */
+CREATE OR REPLACE FUNCTION game.lineup_gaps()
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = game, core, public AS $$
+BEGIN
+  RETURN (SELECT COALESCE(jsonb_agg(q), '[]'::jsonb) FROM (
+    SELECT l.code AS league, g.number AS round, v.their_ref AS "fifaRef", m.kickoff_at AS kickoff,
+           m.home_goals AS hg, m.away_goals AS ag, h.name_en AS home, h.name_he AS "homeHe",
+           a.name_en AS away, a.name_he AS "awayHe"
+      FROM core.weekly_matches m
+      JOIN game.gameweeks g ON g.id = m.gameweek_id AND g.status IN ('open','locked','live','scoring')
+      JOIN core.leagues l ON l.id = g.league_id
+      JOIN core.teams h ON h.id = m.home_team_id
+      JOIN core.teams a ON a.id = m.away_team_id
+      JOIN core.external_refs x ON x.provider = 'scores365' AND x.entity_type = 'match' AND x.entity_id = m.id
+      JOIN core.result_votes v ON v.ref = x.external_id AND v.source = 'fifa' AND v.final
+     WHERE m.status = 'finished' AND m.kickoff_at < now() - INTERVAL '4 hours'
+       AND (SELECT count(*) FROM core.player_match_stats s WHERE s.match_id = m.id AND s.minutes > 0) < 22
+       AND NOT EXISTS (SELECT 1 FROM core.external_refs f
+                        WHERE f.provider = 'fifa' AND f.entity_type = 'match' AND f.entity_id = m.id)
+     ORDER BY m.kickoff_at LIMIT 6) q);
+END $$;
+
+/* §4 — a published round whose data moved is re-scored once it has been still for 20 minutes */
+CREATE OR REPLACE FUNCTION game.rescore_moved_rounds()
+RETURNS INT LANGUAGE plpgsql SECURITY DEFINER SET search_path = game, core, public AS $$
+DECLARE r RECORD; v_fp TEXT; v_n INT := 0;
+BEGIN
+  FOR r IN
+    SELECT g.id, g.code, f.published_fingerprint
+      FROM game.gameweeks g JOIN game.gameweek_fingerprints f ON f.gameweek_id = g.id
+     WHERE g.status = 'published' AND f.published_fingerprint IS NOT NULL
+       AND g.published_at > now() - INTERVAL '10 days'
+       AND NOT EXISTS (SELECT 1 FROM game.rescore_log l WHERE l.gw_code = g.code AND l.requested_at > now() - INTERVAL '20 minutes')
+  LOOP
+    v_fp := game.gameweek_fingerprint(r.code);
+    CONTINUE WHEN v_fp = r.published_fingerprint;
+    UPDATE game.gameweek_fingerprints SET fingerprint = v_fp, since = CASE WHEN fingerprint = v_fp THEN since ELSE now() END,
+           checked_at = now() WHERE gameweek_id = r.id;
+    CONTINUE WHEN (SELECT since FROM game.gameweek_fingerprints WHERE gameweek_id = r.id) > now() - INTERVAL '20 minutes';
+    PERFORM game.request_rescore(r.code);
+    UPDATE game.gameweek_fingerprints SET published_fingerprint = v_fp WHERE gameweek_id = r.id;
+    UPDATE game.ingest_alerts SET cleared_at = now(), cleared_by = 'auto:rescored'
+     WHERE gw_code = r.code AND kind = 'changed_after_publish' AND cleared_at IS NULL;
+    v_n := v_n + 1;
+  END LOOP;
+  RETURN v_n;
+END $$;
+
+/* §5 — the tick: register, correct, and only when something is due, one call out */
+CREATE OR REPLACE FUNCTION game.witness_tick()
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = game, core, public AS $$
+DECLARE v_url TEXT; v_token TEXT; v_req BIGINT; v_due INT; v_gaps INT; v_fix JSONB; v_re INT; g RECORD;
+BEGIN
+  /* pg_cron declares itself (db/26); nobody else may execute this function */
+  PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', TRUE);
+  PERFORM game.witness_register();
+  v_fix := game.apply_confirmed_results();
+  v_re  := game.rescore_moved_rounds();
+  SELECT count(*) INTO v_due FROM shared.witness_due(60);
+  v_gaps := jsonb_array_length(game.lineup_gaps());
+  SELECT function_url, token INTO v_url, v_token FROM game.ingest_secrets WHERE id;
+  /* the ordinary ingest never returns to a published round: bring the full team sheets of a corrected one again */
+  FOR g IN SELECT DISTINCT gw.league_id, gw.number FROM jsonb_array_elements(v_fix) x
+             JOIN game.gameweeks gw ON gw.code = x->>'gw' WHERE (x->>'published')::boolean AND v_url IS NOT NULL LOOP
+    PERFORM net.http_post(url := v_url,
+              headers := jsonb_build_object('content-type', 'application/json', 'x-ingest-token', v_token),
+              body := game.ingest_request_body(g.league_id, 'sweep', g.number::INT), timeout_milliseconds := 55000);
+  END LOOP;
+  IF v_due + v_gaps > 0 THEN
+    IF v_url IS NOT NULL THEN
+      SELECT net.http_post(url := v_url,
+               headers := jsonb_build_object('content-type', 'application/json', 'x-ingest-token', v_token),
+               body := jsonb_build_object('phase', 'witness'), timeout_milliseconds := 55000) INTO v_req;
+    END IF;
+  END IF;
+  RETURN jsonb_build_object('due', v_due, 'gaps', v_gaps, 'corrected', v_fix, 'rescored', v_re, 'requestId', v_req);
+END $$;
+
+REVOKE ALL ON FUNCTION game.witness_register(), game.apply_confirmed_results(), game.lineup_gaps(),
+  game.rescore_moved_rounds(), game.witness_tick() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION game.apply_confirmed_results(), game.lineup_gaps() TO service_role;
+
+/* §6 — admin: what the sources said, for the last matches */
+CREATE OR REPLACE FUNCTION game.admin_result_votes()
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = game, core, public AS $$
+BEGIN
+  IF NOT game.is_admin() THEN RAISE EXCEPTION 'ADMIN_REQUIRED'; END IF;
+  RETURN (SELECT COALESCE(jsonb_agg(q ORDER BY q.kickoff DESC), '[]'::jsonb) FROM (
+    SELECT w.kickoff, w.home, w.away, w.checks, c.hg, c.ag, COALESCE(c.votes, 0) AS votes, COALESCE(c.confirmed, FALSE) AS confirmed,
+           (SELECT jsonb_object_agg(v.source, CASE WHEN v.final THEN v.hg || '-' || v.ag END) FROM core.result_votes v WHERE v.ref = w.ref) AS by_source
+      FROM core.result_watch w LEFT JOIN shared.v_confirmed_results c ON c.ref = w.ref
+     WHERE 'dubid' = ANY (w.apps) AND w.kickoff < now() ORDER BY w.kickoff DESC LIMIT 40) q);
+END $$;
+REVOKE ALL ON FUNCTION game.admin_result_votes() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION game.admin_result_votes() TO authenticated;
+
+DO $cron$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
+    PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'dubid-witness';
+    PERFORM cron.schedule('dubid-witness', '7-59/15 * * * *', 'SELECT game.witness_tick();');
+  END IF;
+END $cron$;
+COMMIT;
+
+
+-- =====================================================================
 --  סיום
 -- =====================================================================
 DO $done$

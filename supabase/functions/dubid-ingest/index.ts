@@ -7,6 +7,7 @@
  *   ecosystem/feed/sofascore.ts
  *   ecosystem/feed/scores365.ts
  *   ecosystem/feed/reconcile.ts
+ *   ecosystem/feed/second.ts
  *   ecosystem/feed/cache.ts
  *   supabase/functions/dubid-ingest/_src/standings.ts
  *   supabase/functions/dubid-ingest/_src/handler.ts
@@ -741,6 +742,22 @@ export interface Scores365Config {
 const S365_BASE = 'https://webws.365scores.com/web';
 
 /**
+ * The ONE answer to "is this 365scores game over?".
+ *
+ * ★ 27.12.2026: `gameTimeAndStatusDisplayType === 1` means "show the status text instead of
+ *   the clock", which is true at full time AND AT HALF-TIME (statusGroup 3, "Halftime").
+ *   Reading it as "ended" settled matches on the half-time score and cached the half-time
+ *   payload for six hours. statusGroup decides; the other fields count only when it is absent.
+ */
+export function ended365(game: any): boolean {
+  if (!game) return false;
+  const group = num(game.statusGroup);
+  if (group > 0) return group === 4;
+  if (/half|break|interval/i.test(String(game.statusText ?? ''))) return false;
+  return num(game.winner) > 0 || game.gameTimeAndStatusDisplayType === 1;
+}
+
+/**
  * ★ טבלת הסטטוסים היא **שמרנית בכוונה**: כל מה שלא מזוהה
  *   בוודאות כ"הסתיים" חוזר כ-'scheduled'. מקור גיבוי שמכריז
  *   בטעות "הסתיים" יגרום לסגירת מחזור מוקדמת, וזה הנזק הגדול
@@ -754,13 +771,9 @@ export function map365Status(game: any): FixtureStatus {
   const text = String(game?.statusText ?? '');
   const noScore = typeof game?.homeCompetitor?.score === 'number' && game.homeCompetitor.score < 0
     && typeof game?.awayCompetitor?.score === 'number' && game.awayCompetitor.score < 0;
-  if (/postpon|cancel|abandon|suspend/i.test(text)) return /abandon/i.test(text) ? 'abandoned' : 'postponed';
+  if (/postpon|cancel|aband|suspend/i.test(text)) return /aband/i.test(text) ? 'abandoned' : 'postponed';
   if (group === 4 && noScore && num(game?.winner) <= 0) return 'postponed';
-  const ended = game?.gameTimeAndStatusDisplayType === 1
-    || group === 4
-    || num(game?.winner) > 0;
-
-  if (ended) return 'finished';
+  if (ended365(game)) return 'finished';
   if (group === 3 || num(game?.gameTime) > 0) return 'live';
   return 'scheduled';
 }
@@ -1047,8 +1060,8 @@ export function createScores365(http: Http, cfg: Scores365Config): Provider & {
   /**
    * ★ `results` מחזיר רק את העמוד האחרון (שבעה משחקים). מחזור ישן —
    *   השלמה של מחזור 5 ב-17.10 — נמצא בעמודים הקודמים, שמקושרים
-   *   ב-`paging.previousPage`. עוקבים עד שרואים מחזור נמוך מהמבוקש
-   *   או עונה אחרת (אותו עמוד עשוי להכיל שתיהן), ולא יותר מ-6 עמודים.
+   *   ב-`paging.previousPage`. עוקבים עד עמוד שרובו נמוך מהמבוקש
+   *   או עונה אחרת (אותו עמוד עשוי להכיל שתיהן), ולא יותר מ-8 עמודים.
    */
   async function games(downToRound?: number): Promise<any[]> {
     const origin = new URL(base).origin;
@@ -1063,20 +1076,20 @@ export function createScores365(http: Http, cfg: Scores365Config): Provider & {
     const season = Math.max(0, ...out.map((g) => num(g?.seasonNum)));
 
     let prev: string | undefined = first?.paging?.previousPage;
-    for (let i = 0; downToRound !== undefined && prev && i < 6; i++) {
-      const lowest = Math.min(
-        Number.POSITIVE_INFINITY,
-        ...out.filter((g) => num(g?.seasonNum) === season && num(g?.roundNum) > 0)
-              .map((g) => num(g.roundNum)),
-      );
-      if (lowest < downToRound) break;
-      const page = await http(`${origin}${prev}`).catch(() => null);
-      if (!page) break;
-      const games = (Array.isArray(page.games) ? page.games : [])
+    let page: any[] = Array.isArray(first?.games) ? first.games : [];
+    for (let i = 0; downToRound !== undefined && prev && i < 8; i++) {
+      /* ★ עוצרים כשרוב העמוד ישן מהמבוקש, לא כשמשחק אחד ישן: משחק חוזר ממחזור 2
+         שנערך בדצמבר עצר את הדפדוף, ומחזור 11 חזר ריק. */
+      const rounds = page.map((g) => num(g?.roundNum)).filter((r) => r > 0);
+      const older = rounds.filter((r) => r < downToRound).length;
+      if (older > 0 && older * 2 >= rounds.length) break;
+      const next = await http(`${origin}${prev}`).catch(() => null);
+      if (!next) break;
+      page = (Array.isArray(next.games) ? next.games : [])
         .filter((g: any) => num(g?.seasonNum) === season);
-      if (games.length === 0) break;            // עברנו לעונה קודמת
-      out.push(...games);
-      prev = page?.paging?.previousPage;
+      if (page.length === 0) break;            // עברנו לעונה קודמת
+      out.push(...page);
+      prev = next?.paging?.previousPage;
     }
     return out;
   }
@@ -1238,6 +1251,245 @@ export function hebrewByShirt(
   return out;
 }
 
+/* ── ecosystem/feed/second.ts ──────────────────────── */
+
+// ecosystem/feed — byte-identical in every repo of the universe; owned by the contract; no provider field name outside its adapter file
+/**
+ * ecosystem/feed/second.ts — the second opinion.
+ *
+ * The primary source (365scores) can fall over, and it can be quietly wrong: until 27.12.2026 its
+ * half-time payload was read as a final result and nobody noticed for two months. Three free,
+ * independent sources that need no key now vote on every finished match:
+ *
+ *   fifa       api.fifa.com calendar      all our leagues and cups; also line-ups, goals, assists, cards
+ *   livescore  prod-public-api.livescore  all our leagues and cups
+ *
+ * Rules: a source votes only when it says, in its own final status, that regular time is over.
+ * A source that is late abstains; it does not disagree. Two equal votes are a result.
+ */
+
+export type SecondSource = 'fifa' | 'livescore' | 'scores365';
+
+export interface Vote {
+  source: SecondSource;
+  /** whatever the source needs to be asked about this match again */
+  ref: string;
+  home: string;
+  away: string;
+  homeId: string;
+  awayId: string;
+  kickoff: number;
+  final: boolean;
+  hg: number | null;
+  ag: number | null;
+}
+
+/** A match one of the games wants confirmed. `ref` is its 365scores game id. */
+export interface Watched { ref: string; home: string; away: string; kickoff: string }
+
+const goalsOf = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+};
+
+/* ── fifa ─────────────────────────────────────────────────────────── */
+export const fifaDayUrl = (day: string) => {
+  const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86400e3).toISOString().slice(0, 10);
+  return `https://api.fifa.com/api/v3/calendar/matches?from=${day}T00:00:00Z&to=${next}T00:00:00Z&language=en&count=500`;
+};
+export const fifaMatchUrl = (ref: string) => `https://api.fifa.com/api/v3/live/football/${ref}?language=en`;
+const fifaName = (t: any) => String(t?.TeamName?.[0]?.Description ?? t?.ShortClubName ?? '');
+
+export function fifaVotes(payload: any): Vote[] {
+  const out: Vote[] = [];
+  for (const m of payload?.Results ?? []) {
+    const kickoff = Date.parse(m?.Date ?? '');
+    if (!m?.Home || !m?.Away || !Number.isFinite(kickoff)) continue;
+    const hg = goalsOf(m.HomeTeamScore), ag = goalsOf(m.AwayTeamScore);
+    out.push({
+      source: 'fifa', ref: [m.IdCompetition, m.IdSeason, m.IdStage, m.IdMatch].join('/'),
+      home: fifaName(m.Home), away: fifaName(m.Away),
+      homeId: String(m.Home.IdTeam ?? ''), awayId: String(m.Away.IdTeam ?? ''), kickoff,
+      /* status 0 = played, result type 1 = decided in regular time */
+      final: m.MatchStatus === 0 && m.ResultType === 1 && hg !== null && ag !== null, hg, ag,
+    });
+  }
+  return out;
+}
+
+/* ── livescore ────────────────────────────────────────────────────── */
+export const livescoreDayUrl = (day: string) =>
+  `https://prod-public-api.livescore.com/v1/api/app/date/soccer/${day.replaceAll('-', '')}/0?locale=en`;
+
+export function livescoreVotes(payload: any): Vote[] {
+  const out: Vote[] = [];
+  for (const stage of payload?.Stages ?? []) {
+    for (const e of stage?.Events ?? []) {
+      const s = String(e?.Esd ?? '');
+      const h = e?.T1?.[0], a = e?.T2?.[0];
+      if (!/^\d{14}$/.test(s) || !h || !a) continue;
+      const kickoff = Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(8, 10), +s.slice(10, 12));
+      const hg = goalsOf(e.Tr1), ag = goalsOf(e.Tr2);
+      out.push({
+        source: 'livescore', ref: String(e.Eid), home: String(h.Nm ?? ''), away: String(a.Nm ?? ''),
+        homeId: String(h.ID ?? ''), awayId: String(a.ID ?? ''), kickoff,
+        final: e.Eps === 'FT' && hg !== null && ag !== null, hg, ag,
+      });
+    }
+  }
+  return out;
+}
+
+/* ── which of their matches is ours ───────────────────────────────── */
+const DROP = new Set(['fc', 'afc', 'cf', 'sc', 'ac', 'as', 'cd', 'ud', 'rc', 'rcd', 'ca', 'fk', 'the', 'and', 'of', 'club', 'de', 'f', 'c', '1908']);
+const tokens = (s: string) => {
+  const all = s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/&/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+  const kept = all.filter((t) => !DROP.has(t));
+  return new Set(kept.length ? kept : all);
+};
+/** share of the shorter name found in the other; a five-letter stem counts (Olympiacos / Olympiakos) */
+function likeness(a: string, b: string): number {
+  const x = tokens(a), y = tokens(b);
+  if (!x.size || !y.size) return 0;
+  const [s, l] = x.size <= y.size ? [x, y] : [y, x];
+  let n = 0;
+  for (const t of s) {
+    if (l.has(t) || (t.length >= 5 && [...l].some((u) => u.length >= 5 && u.slice(0, 5) === t.slice(0, 5)))) n += 1;
+  }
+  return n / s.size;
+}
+
+/**
+ * Same kick-off (20 minutes of tolerance) and the names agree: one side in full and more of the
+ * other than any rival candidate. Not sure means no vote.
+ */
+export function findVote(w: Watched, votes: Vote[]): Vote | null {
+  const at = Date.parse(w.kickoff);
+  const ranked = votes
+    .filter((v) => Math.abs(v.kickoff - at) <= 20 * 60e3)
+    .map((v) => {
+      const h = likeness(w.home, v.home), a = likeness(w.away, v.away);
+      return { v, sum: h + a, top: Math.max(h, a) };
+    })
+    .filter((r) => r.top >= 0.99)
+    .sort((p, q) => q.sum - p.sum);
+  if (!ranked.length) return null;
+  if (ranked[0]!.sum >= 1.3) return ranked.length === 1 || ranked[0]!.sum - ranked[1]!.sum >= 0.2 ? ranked[0]!.v : null;
+  return ranked.length === 1 ? ranked[0]!.v : null;
+}
+
+/* ── the primary, re-read by day and league (2 KB a match), so it votes too ── */
+/** Every competition either game plays: IL league, State Cup, Toto Cup, EN, ES, GR and the three UEFA cups. */
+const S365_COMPETITIONS = '7,11,42,49,84,546,572,573,7685';
+export const s365DayUrl = (day: string) => {
+  const d = day.split('-').reverse().join('/');
+  return `https://webws.365scores.com/web/games/?appTypeId=5&langId=1&timezoneName=UTC&competitions=${S365_COMPETITIONS}&startDate=${d}&endDate=${d}`;
+};
+
+export function s365Vote(payload: any, ref: string): Vote | null {
+  const g = (payload?.games ?? []).find((x: any) => String(x?.id) === ref);
+  if (!g?.homeCompetitor || !g?.awayCompetitor) return null;
+  const hg = goalsOf(g.homeCompetitor.score), ag = goalsOf(g.awayCompetitor.score);
+  return {
+    source: 'scores365', ref, home: String(g.homeCompetitor.name ?? ''), away: String(g.awayCompetitor.name ?? ''),
+    homeId: String(g.homeCompetitor.id ?? ''), awayId: String(g.awayCompetitor.id ?? ''),
+    kickoff: Date.parse(g.startTime ?? ''),
+    final: map365Status(g) === 'finished' && hg !== null && ag !== null, hg, ag,
+  };
+}
+
+/** Fetch only the days that are needed; a source that fails simply does not vote. */
+export async function collectVotes(http: Http, watched: Watched[]): Promise<{
+  votes: Array<{ watch: Watched; vote: Vote }>; down: string[];
+}> {
+  const days = [...new Set(watched.map((w) => new Date(w.kickoff).toISOString().slice(0, 10)))];
+  const down: string[] = [];
+  const out: Array<{ watch: Watched; vote: Vote }> = [];
+  const sources: Array<[SecondSource, (d: string) => string, (p: any) => Vote[]]> = [
+    ['fifa', fifaDayUrl, fifaVotes], ['livescore', livescoreDayUrl, livescoreVotes],
+  ];
+  for (const day of days) {
+    try {
+      const payload = await http(s365DayUrl(day));
+      for (const w of watched) {
+        const vote = new Date(w.kickoff).toISOString().slice(0, 10) === day ? s365Vote(payload, w.ref) : null;
+        if (vote) out.push({ watch: w, vote });
+      }
+    } catch (err) { down.push(`scores365 ${day}: ${String(err).slice(0, 80)}`); }
+  }
+  await Promise.all(sources.map(async ([name, url, parse]) => {
+    for (const day of days) {
+      try {
+        const all = parse(await http(url(day)));
+        for (const w of watched) {
+          if (new Date(w.kickoff).toISOString().slice(0, 10) !== day) continue;
+          const vote = findVote(w, all);
+          if (vote) out.push({ watch: w, vote });
+        }
+      } catch (err) { down.push(`${name} ${day}: ${String(err).slice(0, 80)}`); }
+    }
+  }));
+  return { votes: out, down };
+}
+
+/* ── line-ups and player rows, when the primary has none ──────────── */
+const FIFA_POS: Record<number, Position> = { 0: 'GK', 1: 'DEF', 2: 'MID', 3: 'FWD' };
+const fifaMinute = (v: unknown) => num(parseInt(String(v ?? ''), 10));
+
+/**
+ * One finished match → the canonical player rows. Shirt numbers are the bridge to our squads.
+ * Returns null unless both team sheets are complete and the listed goals add up to the score:
+ * a fallback that is not sure must not write.
+ */
+export function fifaPlayerStats(live: any, matchProviderId: string, home: TeamRef, away: TeamRef): PlayerStat[] | null {
+  const H = live?.HomeTeam, A = live?.AwayTeam;
+  if (!H || !A || live.MatchStatus !== 0) return null;
+  const sheet = (t: any) => (t.Players ?? []).filter((p: any) => p?.Status === 1).length === 11;
+  if (!sheet(H) || !sheet(A)) return null;
+  if ((H.Goals ?? []).length !== H.Score || (A.Goals ?? []).length !== A.Score) return null;
+
+  const out: PlayerStat[] = [];
+  for (const [t, o, team] of [[H, A, home], [A, H, away]] as const) {
+    const on = new Map<string, number>(), off = new Map<string, number>();
+    for (const s of t.Substitutions ?? []) {
+      if (s?.IdPlayerOn) on.set(s.IdPlayerOn, fifaMinute(s.Minute));
+      if (s?.IdPlayerOff) off.set(s.IdPlayerOff, fifaMinute(s.Minute));
+    }
+    const count = (list: any[], pred: (x: any) => boolean) => (list ?? []).filter(pred).length;
+    const conceded = (o.Goals ?? []).map((g: any) => fifaMinute(g.Minute));
+    for (const p of t.Players ?? []) {
+      const id = String(p?.IdPlayer ?? '');
+      const started = p?.Status === 1;
+      if (!id || (!started && !on.has(id))) continue;
+      /* card 1 = yellow, 2 = straight red, 3 = second yellow (the first one is listed on its own) */
+      const red = (t.Bookings ?? []).find((b: any) => b?.IdPlayer === id && b.Card !== 1);
+      const ends = [off.get(id), red ? fifaMinute(red.Minute) : undefined].filter((x): x is number => x !== undefined);
+      const window: OnPitch = { from: started ? 0 : on.get(id)!, to: ends.length ? Math.min(...ends) : null };
+      const minutes = Math.max(1, minutesFromWindow(window));
+      out.push({
+        matchProviderId, team,
+        player: {
+          id, nameEn: p.PlayerName?.[0]?.Description ?? null, nameHe: null,
+          shirt: toShirt(p.ShirtNumber), position: FIFA_POS[p.Position] ?? null,
+        },
+        minutes, started,
+        /* goal 1 = penalty, 2 = goal, 3 = own goal, listed under the side that gained it */
+        goals: count(t.Goals, (g) => g.IdPlayer === id && g.Type !== 3),
+        assists: count(t.Goals, (g) => g.IdAssistPlayer === id),
+        ownGoals: count(o.Goals, (g) => g.IdPlayer === id && g.Type === 3),
+        yellowCards: count(t.Bookings, (b) => b.IdPlayer === id && b.Card === 1),
+        redCards: red ? 1 : 0,
+        saves: 0, penaltiesSaved: 0, penaltiesMissed: 0,
+        goalsConceded: concededWhileOn(window, conceded),
+        extra: { source: 'fifa' },
+      });
+    }
+  }
+  return out;
+}
+
 /* ── ecosystem/feed/cache.ts ──────────────────────── */
 
 // ecosystem/feed — byte-identical in every repo of the universe; owned by the contract; no provider field name outside its adapter file
@@ -1325,7 +1577,8 @@ export interface CachePolicy {
   staleMaxSec: number;
 }
 
-const finished365 = (g: any) => g && (Number(g.statusGroup) === 4 || g.gameTimeAndStatusDisplayType === 1);
+/* statusGroup only: display type 1 is also half-time, and a half-time copy must never live six hours. */
+const finished365 = (g: any) => g && Number(g.statusGroup) === 4;
 const live365 = (g: any) => g && Number(g.statusGroup) === 3;
 
 /** Defaults tuned for the free sources the universe uses today. */
@@ -1860,6 +2113,61 @@ Deno.serve(async (req) => {
       p_gw_code: code, p_ok: res.ok && !!report?.ok, p_report: report ?? { status: res.status },
     });
     return json({ ok: res.ok && !!report?.ok, code, status: res.status, scored: report?.scored ?? null, failures: report?.failures ?? null });
+  }
+
+  /**
+   * `phase: 'witness'` — the second opinion (db/72, ecosystem/feed/second.ts).
+   * Reads the finished matches both games are waiting to have confirmed, asks three free sources, stores what
+   * each one said (the database corrects a wrong result from them), and fills a missing team sheet from FIFA.
+   */
+  if ((phase as string) === 'witness') {
+    const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+      { db: { schema: 'shared' }, auth: { persistSession: false } });
+    /* day lists are large and read once: they stay out of the shared database cache on purpose */
+    const plain = makeHttp(150);
+    const { data: due, error: dueErr } = await db.rpc('witness_due', { p_limit: 30 });
+    if (dueErr) return json({ ok: false, error: dueErr.message }, 500);
+    const watched = (due ?? []) as Watched[];
+    let votes = 0;
+    let down: string[] = [];
+    if (watched.length) {
+      const got = await collectVotes(plain, watched);
+      down = got.down;
+      const { data: n, error } = await db.rpc('record_votes', {
+        p_checked: watched.map((w) => w.ref),
+        p_votes: got.votes.map(({ watch, vote }) => ({
+          ref: watch.ref, source: vote.source, theirRef: vote.ref, final: vote.final, hg: vote.hg, ag: vote.ag,
+        })),
+      });
+      if (error) return json({ ok: false, error: error.message }, 500);
+      votes = Number(n ?? 0);
+    }
+    /* the correction itself happens in the next database tick: it also knows which published rounds to re-read */
+
+    const sheets: unknown[] = [];
+    const { data: gaps } = await supabase.rpc('lineup_gaps');
+    for (const g of (gaps ?? []) as any[]) {
+      try {
+        const live = await plain(fifaMatchUrl(g.fifaRef));
+        const home = { id: String(live?.HomeTeam?.IdTeam ?? ''), nameEn: g.home, nameHe: g.homeHe };
+        const away = { id: String(live?.AwayTeam?.IdTeam ?? ''), nameEn: g.away, nameHe: g.awayHe };
+        const stats = fifaPlayerStats(live, g.fifaRef, home, away);
+        if (!stats || !home.id || !away.id || live.HomeTeam.Score !== g.hg || live.AwayTeam.Score !== g.ag) {
+          sheets.push({ ref: g.fifaRef, skipped: 'not_complete' });
+          continue;
+        }
+        const { data: rep, error } = await supabase.rpc('ingest_snapshot', {
+          p_source: 'fifa',
+          p_payload: {
+            phase: 'sweep', league: g.league, gameweek: { number: g.round },
+            fixtures: [{ providerId: g.fifaRef, home, away, kickoff: g.kickoff, status: 'finished', homeGoals: g.hg, awayGoals: g.ag }],
+            stats, alerts: [], raw: [],
+          },
+        });
+        sheets.push({ ref: g.fifaRef, report: error ? error.message : rep });
+      } catch (err) { sheets.push({ ref: g.fifaRef, error: String(err).slice(0, 120) }); }
+    }
+    return json({ ok: true, watched: watched.length, votes, down, sheets });
   }
 
   if (phase === 'probe') {

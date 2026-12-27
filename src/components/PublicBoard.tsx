@@ -96,7 +96,7 @@ const STATUS_KEY: Record<BoardFixture['status'], DictKey | null> = {
 /* ------------------------------------------------------------------ */
 
 function Fixture({ f }: { f: BoardFixture }) {
-  const { t, locale } = useI18n();
+  const { t, locale, dir } = useI18n();
   const homeName = teamLabel(f.home, f.homeNames, f.homeNameHe, locale);
   const awayName = teamLabel(f.away, f.awayNames, f.awayNameHe, locale);
   const live = f.status === 'live';
@@ -121,10 +121,10 @@ function Fixture({ f }: { f: BoardFixture }) {
 
       <div className="shrink-0 text-center">
         {hasScore ? (
-          /* ★ flex + dir=rtl על עטיפה **בלי** `.num` (שמכריח ltr) — `.num` רק על הספרות עצמן. flex ולא טקסט רץ: `1:0` כטקסט נפתר ע״י האלגוריתם הדו-כיווני
+          /* ★ flex בכיוון הדף (שמות הקבוצות באותו סדר) על עטיפה **בלי** `.num` (שמכריח ltr) — `.num` רק על הספרות עצמן. flex ולא טקסט רץ: `1:0` כטקסט נפתר ע״י האלגוריתם הדו-כיווני
              כרצף ספרות שמוצג שמאל→ימין, והשער של הקבוצה הביתית (בצד ימין)
              הופיע בצד שמאל — כלומר התוצאה הפוכה. בפלקס הסדר נקבע לפי הכיוון. */
-          <span dir="rtl"
+          <span dir={dir}
                 className={`inline-flex items-center gap-1 text-[15px] font-black ${live ? 'text-flare' : 'text-chalk'}`}>
             <span className="num">{f.homeGoals}</span><span className="opacity-40">:</span><span className="num">{f.awayGoals}</span>
           </span>

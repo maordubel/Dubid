@@ -28,8 +28,8 @@ import { useEffect, useState } from 'react';
 
 import {
   ingestState, ingestUnmapped, ingestMapPlayer, ingestClearAlert,
-  ingestSetConfig, ingestSetEndpoint, ingestNow, ingestDispatches,
-  type IngestState, type UnmappedRow, type IngestDispatch,
+  ingestSetConfig, ingestSetEndpoint, ingestNow, ingestDispatches, adminResultVotes,
+  type IngestState, type UnmappedRow, type IngestDispatch, type ResultVoteRow,
 } from '../lib/store.ts';
 import { Card, Note, useAction, input, primary, ghost } from './AdminConsole.tsx';
 import { PLAYERS, TEAMS } from '../data/squads.ts';
@@ -548,6 +548,39 @@ function Settings({ state, onChange }: { state: IngestState; onChange: () => voi
 }
 
 /* ------------------------------------------------------------------ */
+/* הדעה השנייה                                                          */
+/* ------------------------------------------------------------------ */
+
+const SOURCE_NAME: Record<string, string> = { scores365: '365', livescore: 'LiveScore', fifa: 'FIFA' };
+
+/** ★ תצוגה בלבד: תוצאה מתוקנת לבד כששני מקורות מסכימים. מה שלא אושר — למעלה. */
+function Votes({ rows }: { rows: ResultVoteRow[] }) {
+  if (rows.length === 0) return null;
+  const sorted = [...rows].sort((a, b) => Number(a.confirmed) - Number(b.confirmed) || b.kickoff.localeCompare(a.kickoff));
+  const open = rows.filter((r) => !r.confirmed).length;
+  return (
+    <Card title="אימות תוצאות"
+          hint={open ? `${open} משחקים מחכים למקור שני. אין מה לעשות: הבדיקה חוזרת כל רבע שעה.` : 'כל התוצאות אושרו בשני מקורות לפחות.'}>
+      <ul className="divide-y divide-gold/10">
+        {sorted.slice(0, 20).map((r) => (
+          <li key={`${r.kickoff}-${r.home}`} className="py-2 text-[12px]">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="min-w-0 truncate font-bold text-chalk"><bdi>{r.home}</bdi> – <bdi>{r.away}</bdi></span>
+              <span className={`num shrink-0 font-black ${r.confirmed ? 'text-gold' : 'text-chalk-dim'}`} dir="ltr">
+                {r.hg === null ? '—' : `${r.hg}–${r.ag}`}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-chalk-dim" dir="ltr">
+              {Object.entries(r.by_source ?? {}).map(([k, v]) => `${SOURCE_NAME[k] ?? k} ${v ?? '…'}`).join(' · ') || '—'}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* המסך                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -555,6 +588,7 @@ export function AdminIngest() {
   const [state, setState] = useState<IngestState | null>(null);
   const [rows, setRows] = useState<UnmappedRow[]>([]);
   const [beats, setBeats] = useState<IngestDispatch[]>([]);
+  const [votes, setVotes] = useState<ResultVoteRow[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
@@ -568,8 +602,9 @@ export function AdminIngest() {
       /* ★ נכשל בשקט: מסד שעוד לא קיבל את db/28 לא צריך להפיל
          את כל המסך בגלל כרטיס אחד. */
       ingestDispatches(10).catch(() => [] as IngestDispatch[]),
+      adminResultVotes().catch(() => [] as ResultVoteRow[]),
     ])
-      .then(([s, u, d]) => { if (alive) { setState(s); setRows(u); setBeats(d); setErr(null); } })
+      .then(([s, u, d, v]) => { if (alive) { setVotes(v); setState(s); setRows(u); setBeats(d); setErr(null); } })
       .catch((e: unknown) => { if (alive) setErr(e instanceof Error ? e.message : 'שגיאה'); });
     return () => { alive = false; };
   }, [tick]);
@@ -603,6 +638,7 @@ export function AdminIngest() {
     <div className="space-y-3">
       <Pulse state={state} />
       <Alerts state={state} onChange={refresh} />
+      <Votes rows={votes} />
       <Dispatches rows={beats} />
       <Mapping rows={rows} onChange={refresh} />
       <Gameweeks state={state} />

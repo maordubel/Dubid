@@ -207,7 +207,7 @@ function ProfileTab({
    */
   const guest: boolean | null = p ? p.isGuest : identity ? identity.isGuest : null;
 
-  useEffect(() => { void myProfile().then(setP); }, [identity?.id]);
+  useEffect(() => { if (identity?.id) void myProfile().then(setP); }, [identity?.id]);
 
   const avatar = p?.avatar || identity?.avatar || '⚽';
 

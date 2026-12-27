@@ -62,6 +62,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { createSofascore } from '../../../../ecosystem/feed/sofascore.ts';
 import { createScores365 } from '../../../../ecosystem/feed/scores365.ts';
 import { reconcileFixtures } from '../../../../ecosystem/feed/reconcile.ts';
+import { collectVotes, fifaMatchUrl, fifaPlayerStats, type Watched } from '../../../../ecosystem/feed/second.ts';
 import { sharedHttp, supabaseFeedStore } from '../../../../ecosystem/feed/cache.ts';
 import type { Alert, Fixture, RawBlob, Snapshot, SquadMeta } from '../../../../ecosystem/feed/types.ts';
 import { parse365Standings, standingsUrl } from './standings.ts';
@@ -356,6 +357,61 @@ Deno.serve(async (req) => {
       p_gw_code: code, p_ok: res.ok && !!report?.ok, p_report: report ?? { status: res.status },
     });
     return json({ ok: res.ok && !!report?.ok, code, status: res.status, scored: report?.scored ?? null, failures: report?.failures ?? null });
+  }
+
+  /**
+   * `phase: 'witness'` — the second opinion (db/72, ecosystem/feed/second.ts).
+   * Reads the finished matches both games are waiting to have confirmed, asks three free sources, stores what
+   * each one said (the database corrects a wrong result from them), and fills a missing team sheet from FIFA.
+   */
+  if ((phase as string) === 'witness') {
+    const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+      { db: { schema: 'shared' }, auth: { persistSession: false } });
+    /* day lists are large and read once: they stay out of the shared database cache on purpose */
+    const plain = makeHttp(150);
+    const { data: due, error: dueErr } = await db.rpc('witness_due', { p_limit: 30 });
+    if (dueErr) return json({ ok: false, error: dueErr.message }, 500);
+    const watched = (due ?? []) as Watched[];
+    let votes = 0;
+    let down: string[] = [];
+    if (watched.length) {
+      const got = await collectVotes(plain, watched);
+      down = got.down;
+      const { data: n, error } = await db.rpc('record_votes', {
+        p_checked: watched.map((w) => w.ref),
+        p_votes: got.votes.map(({ watch, vote }) => ({
+          ref: watch.ref, source: vote.source, theirRef: vote.ref, final: vote.final, hg: vote.hg, ag: vote.ag,
+        })),
+      });
+      if (error) return json({ ok: false, error: error.message }, 500);
+      votes = Number(n ?? 0);
+    }
+    /* the correction itself happens in the next database tick: it also knows which published rounds to re-read */
+
+    const sheets: unknown[] = [];
+    const { data: gaps } = await supabase.rpc('lineup_gaps');
+    for (const g of (gaps ?? []) as any[]) {
+      try {
+        const live = await plain(fifaMatchUrl(g.fifaRef));
+        const home = { id: String(live?.HomeTeam?.IdTeam ?? ''), nameEn: g.home, nameHe: g.homeHe };
+        const away = { id: String(live?.AwayTeam?.IdTeam ?? ''), nameEn: g.away, nameHe: g.awayHe };
+        const stats = fifaPlayerStats(live, g.fifaRef, home, away);
+        if (!stats || !home.id || !away.id || live.HomeTeam.Score !== g.hg || live.AwayTeam.Score !== g.ag) {
+          sheets.push({ ref: g.fifaRef, skipped: 'not_complete' });
+          continue;
+        }
+        const { data: rep, error } = await supabase.rpc('ingest_snapshot', {
+          p_source: 'fifa',
+          p_payload: {
+            phase: 'sweep', league: g.league, gameweek: { number: g.round },
+            fixtures: [{ providerId: g.fifaRef, home, away, kickoff: g.kickoff, status: 'finished', homeGoals: g.hg, awayGoals: g.ag }],
+            stats, alerts: [], raw: [],
+          },
+        });
+        sheets.push({ ref: g.fifaRef, report: error ? error.message : rep });
+      } catch (err) { sheets.push({ ref: g.fifaRef, error: String(err).slice(0, 120) }); }
+    }
+    return json({ ok: true, watched: watched.length, votes, down, sheets });
   }
 
   if (phase === 'probe') {

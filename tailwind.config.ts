@@ -34,6 +34,8 @@ export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      /* ★ 12, 92 ו-94 לא קיימים בסולם של Tailwind: `border-gold/12` לא יצר כלום והמסגרת יצאה לבנה. */
+      opacity: { 12: '0.12', 92: '0.92', 94: '0.94' },
       colors: {
         /* משטחים — מהעמוק לרדוד */
         night:    { DEFAULT: '#0C0A08', 2: '#16120D', 3: '#211A13', 4: '#2E251A' },

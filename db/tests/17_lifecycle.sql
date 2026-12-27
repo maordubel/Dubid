@@ -254,22 +254,26 @@ BEGIN
          (SELECT id FROM core.teams ORDER BY id DESC LIMIT 1) t2
   ON CONFLICT DO NOTHING;
 
-  /* gw-2 עדיין ב-'scoring' */
+  /* ★ db/71: הקודם חוסם רק כל עוד הוא באמת משוחק והדדליין הבא רחוק.
+     מחזור שתקוע בניקוד לא סוגר יותר את הליגה. */
   UPDATE game.gameweeks SET status = 'scoring' WHERE code = 'gw-2';
+  UPDATE core.weekly_matches SET kickoff_at = now() - INTERVAL '1 hour'
+   WHERE gameweek_id = (SELECT id FROM game.gameweeks WHERE code = 'gw-2');
+  UPDATE game.gameweeks SET lock_at = now() + INTERVAL '5 days' WHERE id = v_next;
   PERFORM game.auto_advance();
 
   SELECT status INTO v_status FROM game.gameweeks WHERE id = v_next;
-  IF v_status <> 'draft' THEN
-    RAISE EXCEPTION 'FAIL 7a: נפתח מחזור בזמן שהקודם לא פורסם (%)', v_status;
+  IF v_status <> 'draft' OR NOT game.round_blocked_by_previous(v_next) THEN
+    RAISE EXCEPTION 'FAIL 7a: נפתח מחזור בזמן שהקודם עוד משוחק (%)', v_status;
   END IF;
 
-  /* הקודם פורסם — עכשיו הבא נפתח */
-  UPDATE game.gameweeks SET status = 'published' WHERE code = 'gw-2';
+  /* הקודם עדיין בניקוד, אבל הדדליין הבא קרוב — הבא נפתח */
+  UPDATE game.gameweeks SET lock_at = now() + INTERVAL '30 minutes' WHERE id = v_next;
   PERFORM game.auto_advance();
 
   SELECT status INTO v_status FROM game.gameweeks WHERE id = v_next;
   IF v_status <> 'open' THEN
-    RAISE EXCEPTION 'FAIL 7b: הבא לא נפתח גם אחרי שהקודם פורסם (%)', v_status;
+    RAISE EXCEPTION 'FAIL 7b: מחזור תקוע חסם את הבא (%)', v_status;
   END IF;
 
   IF NOT (SELECT is_current FROM game.gameweeks WHERE id = v_next) THEN
@@ -286,7 +290,7 @@ BEGIN
 
   UPDATE game.gameweeks SET is_current = (id = v_cur) WHERE is_current OR id = v_cur;
 END $$;
-\echo '  ✓ 7  הבא נפתח רק אחרי שהקודם פורסם'
+\echo '  ✓ 7  הבא נפתח כשהקודם סיים להיות משוחק, גם אם הניקוד מתעכב'
 
 -- =====================================================================
 -- 8 — משתמש רגיל אינו מסובב מחזורים

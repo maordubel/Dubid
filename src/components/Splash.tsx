@@ -28,7 +28,7 @@ import { BrandDraw, drawDuration } from './BrandDraw.tsx';
 import { useI18n } from '../lib/i18n/index.tsx';
 
 /** אחרי זה יורדים, מוכן או לא. */
-const HARD_CEILING_MS = 3200;
+const HARD_CEILING_MS = 16_000;
 
 /** משך הדהייה החוצה. חייב להתאים ל-`duration-500` שלמטה. */
 const FADE_MS = 460;

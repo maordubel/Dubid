@@ -1,7 +1,7 @@
 {
   "$comment": "Every reusable engine of the FAN LIFE universe. IDENTICAL in every repo (fanlife, Offsides, Dubid, The-Worker, FuckYou), like contract.json. Read it before designing a feature: if the engine exists, reuse it through its owner, never fork it. A pull request that ships a reusable engine adds or refreshes its row here and copies the same bytes to the other repos in the same round.",
   "version": 1,
-  "updated": "2026-11-12",
+  "updated": "2026-12-27",
   "howToReuse": {
     "same-repo": "Import it.",
     "data": "Read through schema shared/core views and RPCs (contract rules 1, 8, 13). Never read another app's tables.",
@@ -12,7 +12,8 @@
   "capabilities": [
     {"id": "contract", "owner": "ecosystem", "path": "ecosystem/contract.json", "what": "Who owns which schema, prefix, domain and moment; rules 1-14.", "status": "live", "consumers": "all"},
     {"id": "sdk", "owner": "ecosystem", "path": "ecosystem/sdk.ts", "what": "The one client for schema shared: touch, handoff, outcome, universe, club ids, SSO storage.", "status": "live", "consumers": "all"},
-    {"id": "feed", "owner": "ecosystem", "path": "ecosystem/feed/", "what": "The one football provider reader (365scores, Sofascore adapters, reconcile, cache).", "status": "live", "consumers": "dubid, offsides, fanlife"},
+    {"id": "feed", "owner": "ecosystem", "path": "ecosystem/feed/", "what": "The one football provider reader (365scores, FIFA, LiveScore, Sofascore adapters, reconcile, cache).", "status": "live", "consumers": "dubid, offsides, fanlife"},
+    {"id": "confirmed-results", "owner": "ecosystem", "path": "ecosystem/feed/second.ts ; shared.v_confirmed_results", "what": "Final scores confirmed by at least two of three free sources, keyed by the 365scores game id; self-correcting.", "status": "live", "consumers": "dubid, offsides", "couldUse": "fanlife results posts and Final Whistle: publish a score only when confirmed"},
     {"id": "crests", "owner": "offsides", "path": "ecosystem/crests/index.mjs", "source": "Offsides public/logos + src/lib/logoIndex.js", "what": "The one crest library: crestSlug/crestUrl with OFFSIDES' guarded matcher.", "status": "live", "consumers": "fanlife, dubid, marketing"},
     {"id": "fixtures", "owner": "ecosystem", "path": "core.fixtures via shared.fixtures; core.fixture_signals", "what": "Neutral fixture list and kickoff/full-time signals, one cursor per app.", "status": "live", "consumers": "all", "gap": "offsides.matches has no core_fixture_id yet, so the hub cannot point at 'the arena of this match'."},
     {"id": "club-identity", "owner": "ecosystem", "path": "shared.club_identity(slug)", "what": "One exact club id across apps (core.teams uuid) from any app's own slug.", "status": "live", "consumers": "all"},

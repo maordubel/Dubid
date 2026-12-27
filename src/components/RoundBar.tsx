@@ -187,7 +187,7 @@ function nextData(st: NextRoundLoadState): NextRound | null {
  *   שינוי מחזור/לוח מבטל את המטמון דרך ערוץ אחד (retainNextRoundBus).
  *   תשובה למחזור הקודם (החלפת ליגה באמצע) לא נוגעת במסך — `alive` + מפתח.
  */
-function useNextRound(code: string, live: boolean): NextRoundLoadState {
+export function useNextRound(code: string, live: boolean): NextRoundLoadState {
   const [st, setSt] = useState<NextRoundLoadState>(() => (code ? peekNextRound(code) : { status: 'empty', checkedAt: 0 }));
   useEffect(() => {
     if (!code) { setSt({ status: 'empty', checkedAt: Date.now() }); return; }
