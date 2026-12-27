@@ -9,7 +9,7 @@ test('every DUBID crest is a crest of the shared library', () => {
   const library = new Set(Object.values(LOGO_MAP))
   for (let i = 1; i <= 14; i++) {
     const path = teamLogo(`T${i}`)
-    if (!path) continue
+    assert.ok(path, `T${i} has no crest`)
     const slug = path.replace(/^\/logos\//, '').replace(/\.png$/, '')
     assert.ok(library.has(slug), `T${i} → ${slug} is not in ecosystem/crests`)
     assert.ok(existsSync(`public${path}`), `public${path} is missing`)

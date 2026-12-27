@@ -114,6 +114,8 @@ export function Leaderboard({
     })), [locale]);
 
   const me = rows.find((r) => r.isMe);
+  /** מי שממש מעליי בנקודות (לא בשובר שוויון) — היעד הבא. */
+  const above = me ? [...rows].reverse().find((r) => r.score.totalPoints > me.score.totalPoints) : undefined;
   // ★ אם אני מחוץ ל-20 הראשונים, אני עדיין רואה את עצמי — מעוגן בנפרד.
   const top = rows.slice(0, 20);
   const meOutsideTop = me && !top.some((r) => r.isMe) ? me : null;
@@ -144,7 +146,7 @@ export function Leaderboard({
               </span>
             )}
           </div>
-          <div className="truncate text-[11px] text-chalk-dim">
+          <div className="truncate text-[12px] text-chalk-dim">
             {r.entry.teamName ? `${r.entry.displayName} · ` : ''}
             {captainLabel(t, r.score)}
             {r.tied && r.brokenBy && TIEBREAK_KEY[r.brokenBy]
@@ -182,7 +184,13 @@ export function Leaderboard({
       numeric: true,
       width: '4.5rem',
       render: (r) => (
-        <span className="text-lg font-black text-gold">{r.score.totalPoints}</span>
+        <span className="flex flex-col items-end leading-none">
+          <span className="text-xl font-black text-gold">{r.score.totalPoints}</span>
+          {/* ★ הפער מהמוביל — מה שבאמת שואלים כשמסתכלים על טבלה. */}
+          {rows[0] && r.score.totalPoints < rows[0].score.totalPoints && (
+            <span className="mt-1 text-[11px] text-chalk-dim" dir="ltr">−{rows[0].score.totalPoints - r.score.totalPoints}</span>
+          )}
+        </span>
       ),
     },
   ];
@@ -259,9 +267,14 @@ export function Leaderboard({
                 <div className="text-[11px] font-black uppercase tracking-wide text-gold">
                   {t('board.lb.yourResult')}
                 </div>
-                <div className="truncate text-sm font-bold text-chalk">
+                <div className="text-sm font-bold leading-snug text-chalk">
                   {t('board.lb.beat', { pct: beatPercent(me.rank, rows.length) })}
                 </div>
+                {above && (
+                  <div className="text-[12.5px] leading-snug text-chalk-2">
+                    {t('board.lb.toNext', { n: above.score.totalPoints - me.score.totalPoints, rank: above.rank })}
+                  </div>
+                )}
               </div>
               <div className="num text-2xl font-black text-gold" dir="ltr">
                 {me.score.totalPoints}
@@ -399,11 +412,14 @@ function RankBadge({ rank, tied }: { rank: number; tied: boolean }) {
       title={tied ? t('board.lb.tie') : undefined}
       className={`num flex h-8 w-8 shrink-0 items-center justify-center rounded-full
                   text-sm font-black ${
+                    /* זהב, כסף, ארד — שלוש מדרגות שונות, לא שני גווני צהוב */
                     rank === 1
                       ? 'bg-armband text-night'
-                      : rank <= 3
-                        ? 'bg-gold text-night'
-                        : 'bg-chalk/10 text-chalk-dim'
+                      : rank === 2
+                        ? 'bg-[#C9CDD2] text-night'
+                        : rank === 3
+                          ? 'bg-[#C98A54] text-night'
+                          : 'bg-chalk/10 text-chalk-2'
                   }`}
     >
       {rank}

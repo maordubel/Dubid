@@ -12,7 +12,7 @@ import { selectedLeague } from '../lib/league.ts';
 import { track } from '../lib/analytics.ts';
 import { useDialog } from '../lib/useDialog.ts';
 import { matchesPlayer, normSearch } from '../lib/playerNames.ts';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   teamCoverage, validateLineup, formatIssue, teamBlock,
 } from '../lib/scoring/validate.ts';
@@ -26,6 +26,7 @@ import {
   formationsFor, HUD_W_PX, HUD_W_CQW, HUD_H, HUD_INSET,
 } from '../lib/formation.ts';
 import { PRESS } from '../lib/pressPalette.ts';
+import { reducedMotion } from '../lib/reducedMotion.ts';
 import { modeTheme } from '../lib/modeTheme.ts';
 import type { RuleSet } from '../lib/scoring/rules.ts';
 import type { Lineup, LineupSlot, Position } from '../lib/scoring/types.ts';
@@ -99,6 +100,13 @@ export function SquadPicker(props: SquadPickerProps) {
   } = props;
   const { t, locale } = useI18n();
   const [picking, setPicking] = useState<LineupSlot | null>(null);
+  /** ★ מילוי רצוף: מהכפתור הראשי, כל בחירה פותחת את העמדה הריקה הבאה. לחיצה על משבצת — בחירה אחת. */
+  const [guided, setGuided] = useState(false);
+  const [captainOpen, setCaptainOpen] = useState(false);
+  /** ★ מי נחת עכשיו על הדשא. `id` משתנה בכל בחירה, כדי שהחלפה באותה משבצת תונפש שוב. */
+  const [landed, setLanded] = useState<{ slotNo: number; id: number } | null>(null);
+  const nextStep = useRef<number | undefined>(undefined);
+  useEffect(() => () => clearTimeout(nextStep.current), []);
   /** ★ נייד: לחיצה על שחקן שנבחר פותחת פעולות (קפטן/סגן/החלפה/הסרה). */
   const [acting, setActing] = useState<number | null>(null);
   const [sheet, setSheet] = useState<'teams' | 'formation' | 'budget' | null>(null);
@@ -140,6 +148,19 @@ export function SquadPicker(props: SquadPickerProps) {
     [lineup, teams, rules],
   );
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
+
+  const size = rules.constraints.lineupSize;
+  const nextEmpty = lineup.slots.find((x) => !x.playerId) ?? null;
+  const needCaptain = !nextEmpty && issues[0]?.code === 'captain_missing';
+  /** ★ הכפתור הראשי תמיד מוביל לצעד הבא: עמדה ריקה → קפטן → תקציב → נעילה. */
+  const advance = () => {
+    clearTimeout(nextStep.current);
+    if (ready) return onSubmit();
+    if (nextEmpty) { setGuided(true); setPicking(nextEmpty); return; }
+    if (needCaptain) { setCaptainOpen(true); return; }
+    if (over > 0) setSheet('budget');
+  };
+  const canAdvance = ready || !!nextEmpty || needCaptain || over > 0;
 
   /**
    * ★ המהפך במובייל.
@@ -196,8 +217,9 @@ export function SquadPicker(props: SquadPickerProps) {
                 team={teamById.get(slot.teamId)}
                 pricing={pricing}
                 opponent={slot.teamId ? opponentShortByTeam?.[slot.teamId] : undefined}
-                onPick={() => setPicking(slot)}
-                onOpen={() => setActing(slot.slotNo)}
+                landed={landed?.slotNo === slot.slotNo ? landed.id : undefined}
+                onPick={() => { clearTimeout(nextStep.current); setGuided(false); setPicking(slot); }}
+                onOpen={() => { clearTimeout(nextStep.current); setActing(slot.slotNo); }}
               />
             );
           }}
@@ -224,7 +246,7 @@ export function SquadPicker(props: SquadPickerProps) {
             </p>
           </div>
         )}
-        {!undo && (notice || (!ready && filled === rules.constraints.lineupSize)) && (
+        {!undo && (notice || (!ready && !nextEmpty && !needCaptain)) && (
           <div className="pointer-events-none absolute inset-x-0 bottom-full z-10 px-4 pb-2">
             <p
               role={notice ? 'status' : 'alert'}
@@ -241,16 +263,18 @@ export function SquadPicker(props: SquadPickerProps) {
           <CopyLastButton gwCode={copyFromGw} mode={mode} onOpen={() => setCopyOpen(true)} />
         )}
         <button
-          onClick={onSubmit}
-          disabled={!ready}
-          className="tap h-12 w-full rounded-2xl bg-gold font-poster text-lg text-night
+          onClick={advance}
+          disabled={!canAdvance}
+          className={`tap h-12 w-full rounded-2xl font-poster text-lg
                      transition-transform duration-200 ease-brand active:scale-[.98]
-                     disabled:bg-night-3 disabled:text-chalk-dim"
+                     disabled:border-0 disabled:bg-night-3 disabled:text-chalk-dim ${
+                       ready ? 'bg-gold text-night' : 'border-2 border-gold/60 bg-gold/10 text-gold'}`}
         >
           {ready
             ? t('lineup.picker.lock')
-            : filled < rules.constraints.lineupSize
-              ? t('lineup.picker.remaining', { n: rules.constraints.lineupSize - filled })
+            : nextEmpty
+              ? <>{t('lineup.picker.next', { pos: t(POSITION_KEY[nextEmpty.position]) })}
+                  <span className="ms-2 font-sans text-[13px] font-bold text-chalk-2">{t(size - filled === 1 ? 'lineup.picker.remainingOne' : 'lineup.picker.remaining', { n: size - filled })}</span></>
               /* ★ U06: מלא אבל לא מוכן — אומרים מה חסר באמת, לא "0 שחקנים". */
               : issues[0]?.code === 'captain_missing'
                 ? t('lineup.picker.needCaptain')
@@ -296,7 +320,7 @@ export function SquadPicker(props: SquadPickerProps) {
             onClose={() => setActing(null)}
             onCaptain={() => { onCaptain(pl.id); setActing(null); }}
             onVice={onVice ? () => { onVice(pl.id); setActing(null); } : undefined}
-            onReplace={() => { setActing(null); setPicking(sl); }}
+            onReplace={() => { setActing(null); setGuided(false); setPicking(sl); }}
             onRemove={() => { onClear(sl.slotNo); setActing(null); }}
           />
         );
@@ -319,15 +343,47 @@ export function SquadPicker(props: SquadPickerProps) {
         />
       )}
 
+      {captainOpen && (
+        <CaptainSheet
+          lineup={lineup}
+          pool={pool}
+          teamById={teamById}
+          opponentShortByTeam={opponentShortByTeam}
+          onClose={() => setCaptainOpen(false)}
+          onSelect={(id) => {
+            onCaptain(id); setCaptainOpen(false);
+            const sl = lineup.slots.find((x) => x.playerId === id);
+            if (sl) setLanded({ slotNo: sl.slotNo, id: Date.now() });
+          }}
+        />
+      )}
+
       {picking && (
         <PlayerSheet
+          key={picking.slotNo}
+          progress={{ filled, size }}
           slot={picking}
           pool={pool}
           teamById={teamById}
           lineup={lineup}
           rules={rules}
           onClose={() => setPicking(null)}
-          onSelect={(p) => { onAssign(picking.slotNo, p); setPicking(null); }}
+          onSelect={(p) => {
+            onAssign(picking.slotNo, p);
+            /* המצב החדש עוד לא חזר מההורה — לכן מדלגים ידנית על המשבצת שמולאה עכשיו */
+            const next = guided ? lineup.slots.find((x) => !x.playerId && x.slotNo !== picking.slotNo) ?? null : null;
+            const captainNext = guided && !next && !lineup.slots.some((x) => x.isCaptain && x.playerId);
+            setLanded({ slotNo: picking.slotNo, id: Date.now() });
+            navigator.vibrate?.(12);
+            /* ★ הרגע של השחקן: הגיליון נסגר, רואים אותו נוחת במקום שלו, ורק אז נפתחת העמדה הבאה.
+                 מי שממהר לוחץ על הכפתור ולא מחכה; מי שביקש פחות תנועה ממשיך מיד. */
+            const go = () => { if (next) setPicking(next); else if (captainNext) setCaptainOpen(true); };
+            if (!next && !captainNext) { setPicking(null); return; }
+            if (reducedMotion()) { setPicking(null); go(); return; }
+            setPicking(null);
+            clearTimeout(nextStep.current);
+            nextStep.current = window.setTimeout(go, 780);
+          }}
           opponentShortByTeam={opponentShortByTeam}
           opponentLongByTeam={opponentLongByTeam}
           pricing={pricing}
@@ -372,7 +428,7 @@ function ControlBar({
   const used = coverage.filter((c) => c.filled).length;
 
   return (
-    <div className="shrink-0 border-b border-gold/15 bg-night px-2.5 py-2">
+    <div className="relative shrink-0 bg-night px-2.5 py-2">
       <div className="mx-auto flex max-w-3xl items-stretch gap-2">
         <Chip label={t('lineup.picker.teams')} onClick={() => onOpen('teams')}>
           <span className="num" dir="ltr">{used}/{coverage.length}</span>
@@ -402,12 +458,12 @@ function ControlBar({
                      disabled:text-chalk-dim"
         >
           <span className="flex flex-col items-start leading-none">
-            <span className="text-[9px] font-bold tracking-wide opacity-80">{t('lineup.picker.tactic')}</span>
+            <span className="mb-0.5 text-[11px] font-bold opacity-85">{t('lineup.picker.tactic')}</span>
             <span className="num text-sm font-black leading-tight" dir="ltr">{formation}</span>
           </span>
           {canChangeFormation && (
             <span className="flex items-center gap-0.5">
-              <span className="text-[9.5px] font-black">{t('lineup.picker.change')}</span>
+              <span className="text-[11.5px] font-black">{t('lineup.picker.change')}</span>
               <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor"
                    strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M9 6l6 6-6 6" />
@@ -419,6 +475,10 @@ function ControlBar({
         <div className="grid shrink-0 place-items-center rounded-xl bg-night-2 px-3">
           <span className="num text-sm font-black text-gold" dir="ltr">{filled}/{size}</span>
         </div>
+      </div>
+      {/* ★ פס התקדמות: מילוי הטופס נראה במבט, בלי שורה נוספת. */}
+      <div className="absolute inset-x-0 bottom-0 h-[3px] bg-gold/15" aria-hidden="true">
+        <span className="block h-full bg-gold transition-[width] duration-300 ease-brand" style={{ width: `${(filled / size) * 100}%` }} />
       </div>
     </div>
   );
@@ -442,7 +502,7 @@ function Chip({
         alert ? 'bg-flare/15 text-flare' : 'bg-night-2 text-chalk active:bg-night-3',
       ].join(' ')}
     >
-      <span className="text-[9px] font-bold tracking-wide text-chalk-dim">{label}</span>
+      <span className="mb-0.5 text-[11px] font-bold leading-none text-chalk-dim">{label}</span>
       <span className="text-sm font-black leading-tight">{children}</span>
     </button>
   );
@@ -803,10 +863,10 @@ function Row({ label, value, accent = false }: { label: string; value: string; a
  * ★ סמל המועדון ולא חולצה
  *
  * הברִיף ביקש סמלים אמיתיים, מאותו מקור כמו אופסיידס.
- * `TeamCrest` נופל לחולצה רק לשתי הקבוצות שאין להן סמל.
+ * לכל קבוצה יש סמל מספריית היקום; `TeamCrest` נופל לחולצה רק אם הקובץ לא נטען.
  */
 function SlotCard({
-  slot, player, team, pricing, opponent, onPick, onOpen,
+  slot, player, team, pricing, opponent, landed, onPick, onOpen,
 }: {
   slot: LineupSlot;
   player?: PoolPlayer;
@@ -814,6 +874,8 @@ function SlotCard({
   pricing?: boolean;
   /** ★ U07: היריבה במחזור ("MHA (H)") — נשארת גלויה גם אחרי הבחירה. */
   opponent?: string;
+  /** נחת זה עתה: מפתח חדש = הנחיתה מתנגנת פעם אחת. */
+  landed?: number;
   onPick: () => void;
   /** ★ לחיצה על שחקן שנבחר → גיליון פעולות (קפטן, סגן, החלפה, הסרה). */
   onOpen: () => void;
@@ -838,8 +900,8 @@ function SlotCard({
         </span>
         <span
           className="w-full truncate rounded-[2px] border border-dashed px-1 py-0.5
-                     text-center text-[9px] font-black"
-          style={{ borderColor: 'rgba(18,16,14,.45)', background: 'rgba(239,243,230,.72)', color: PRESS.ink }}
+                     text-center text-[10.5px] font-black leading-[1.25]"
+          style={{ borderColor: 'rgba(18,16,14,.45)', background: 'rgba(239,243,230,.86)', color: PRESS.ink }}
         >
           {t(POSITION_KEY[slot.position])}
         </span>
@@ -869,13 +931,15 @@ function SlotCard({
         aria-label={t('lineup.picker.actionsFor', { name: player.nameShort })}
         className="tap-none relative grid w-[86%] max-w-[62px] place-items-center"
       >
-        <Footballer
-          teamId={slot.teamId}
-          position={slot.position}
-          shirt={player.shirt ?? null}
-          captain={cap}
-          vice={vice}
-        />
+        {landed !== undefined && <Landing key={landed} colour={slot.position === 'GK' ? PRESS.mark : teamColor(slot.teamId).primary} />}
+        <span key={landed ?? 'still'} className={`relative grid w-full place-items-center ${landed !== undefined ? 'pick-land' : ''}`}>
+          <Footballer
+            teamId={slot.teamId}
+            position={slot.position}
+            captain={cap}
+            vice={vice}
+          />
+        </span>
         <span
           className="absolute bottom-[14%] grid size-[36%] max-w-[20px] place-items-center
                      rounded-full"
@@ -887,7 +951,7 @@ function SlotCard({
         {/* ★ היריבה בראש הדמות — בלי שורה נוספת, כדי שהמגרש לא יתכווץ. */}
         {opponent && (
           <bdi
-            className="absolute top-[3%] z-20 max-w-[150%] truncate rounded-[2px] px-[3px] text-[8px] font-black leading-[1.45] shadow-[0_1px_3px_rgba(0,0,0,.5)]"
+            className="absolute top-[3%] z-20 max-w-[150%] truncate rounded-[2px] px-[4px] text-[9px] font-black leading-[1.4] shadow-[0_1px_3px_rgba(0,0,0,.5)]"
             style={{ background: PRESS.ink, color: PRESS.paper }}
             title={opponent}
           >
@@ -899,13 +963,10 @@ function SlotCard({
             שורה שלישית הייתה מוסיפה 17 פיקסלים לכל כרטיס, וזה
             מכריח את כל המגרש להתכווץ — ראו `CARD_ASPECT`. */}
         {price !== undefined && (
-          <span
-            className="num absolute bottom-[14%] rounded-[2px] px-[3px] text-[8.5px]
-                       font-black leading-[1.5]"
-            dir="ltr"
-            style={{ insetInlineStart: '0%', background: PRESS.ink, color: PRESS.mark }}
-          >
-            {price}
+          /* המיקום על עטיפה בלי `.num`: `.num` מכריח ltr, ואז ה-start היה תמיד שמאל — והמחיר ישב על הסמל */
+          <span className="absolute bottom-[14%] flex" style={{ insetInlineStart: '0%' }}>
+            <span className="num rounded-[2px] px-[3px] text-[10px] font-black leading-[1.4]"
+                  style={{ background: PRESS.ink, color: PRESS.mark }}>{price}</span>
           </span>
         )}
       </button>
@@ -913,14 +974,20 @@ function SlotCard({
       {/* לוחית שם — נייר עם קו מתאר, כמו כותרת קטנה בעיתון */}
       <button
         type="button"
+        key={`n${landed ?? ''}`}
         onClick={onOpen}
         tabIndex={-1}
         aria-hidden="true"
-        className="w-full truncate rounded-[2px] px-1 py-px text-center text-[9.5px]
-                   font-black leading-[1.4]"
-        style={{ background: PRESS.paper, color: PRESS.ink, boxShadow: `0 0 0 1.4px ${PRESS.ink}` }}
+        className={`${landed !== undefined ? 'pick-name ' : ''}w-full truncate rounded-[2px] px-1 py-px text-center text-[10.5px]
+                   font-black leading-[1.3]`}
+        /* ★ קפטן וסגן נקראים בלוחית: אדום עם C, כחול עם V. המספר בעיגול ירד — הוא הוסתר מאחורי שם היריבה. */
+        style={{
+          background: cap ? PRESS.red : vice ? '#2F6FA8' : PRESS.paper,
+          color: cap || vice ? '#fff' : PRESS.ink,
+          boxShadow: `0 0 0 1.4px ${PRESS.ink}`,
+        }}
       >
-        <bdi>{player.nameShort}</bdi>
+        {(cap || vice) && <span className="me-1">{cap ? 'C' : 'V'}</span>}<bdi>{player.nameShort}</bdi>
       </button>
 
       {/*
@@ -932,6 +999,19 @@ function SlotCard({
         גיליון פעולות עם כפתורים בגודל אגודל. הסימון (C/V) נשאר על הדמות.
       */}
     </div>
+  );
+}
+
+/** הדשא מגיב: גל בצבע הקבוצה ושמונה גבעולים שנזרקים מתחת לרגליים. קישוט בלבד. */
+function Landing({ colour }: { colour: string }) {
+  return (
+    <span aria-hidden="true" className="pointer-events-none absolute inset-0 motion-reduce:hidden">
+      <span className="pick-wave" style={{ borderColor: colour }} />
+      <span className="pick-wave pick-wave-2" style={{ borderColor: PRESS.paper }} />
+      {[-64, -44, -24, -8, 8, 24, 44, 64].map((a, i) => (
+        <span key={a} className="pick-blade" style={{ '--a': `${a}deg`, '--d': `${170 + (i % 3) * 18}ms`, background: i % 2 ? colour : PRESS.paper } as CSSProperties} />
+      ))}
+    </span>
   );
 }
 
@@ -1013,14 +1093,58 @@ function PlayerActions({
   );
 }
 
+/** ★ בחירת קפטן כשלב בטופס: כל ההרכב ברשימה, לחיצה אחת. קודם צריך היה לנחש שלוחצים על שחקן במגרש. */
+function CaptainSheet({
+  lineup, pool, teamById, opponentShortByTeam, onClose, onSelect,
+}: {
+  lineup: Lineup;
+  pool: PoolPlayer[];
+  teamById: Map<string, TeamMeta>;
+  opponentShortByTeam?: Record<string, string>;
+  onClose: () => void;
+  onSelect: (playerId: string) => void;
+}) {
+  const { t } = useI18n();
+  /* מההתקפה אחורה — שם נמצאים רוב הקפטנים */
+  const rows = [...lineup.slots].reverse().flatMap((s) => {
+    const p = s.playerId ? pool.find((x) => x.id === s.playerId) : undefined;
+    return p ? [{ s, p }] : [];
+  });
+  return (
+    <ControlSheet title={t('lineup.picker.whoCaptain')} onClose={onClose}>
+      <ul className="px-2">
+        {rows.map(({ s, p }) => {
+          const opp = opponentShortByTeam?.[s.teamId];
+          return (
+            <li key={s.slotNo}>
+              <button type="button" onClick={() => onSelect(p.id)}
+                      className="tap flex min-h-[54px] w-full items-center gap-3 rounded-xl px-2 text-start active:bg-night-3">
+                <TeamCrest teamId={s.teamId} short={teamById.get(s.teamId)?.short} size={30} className="shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <bdi className="block truncate text-[15.5px] font-black">{p.name}</bdi>
+                  <span className="block truncate text-[12.5px] text-chalk-dim">
+                    {t(POSITION_KEY[s.position])}{opp && <> · <bdi>{t('lineup.picker.vs', { opp })}</bdi></>}
+                  </span>
+                </span>
+                <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full border border-gold/50 text-[13px] font-black text-gold">C</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </ControlSheet>
+  );
+}
+
 /* ================================================================== */
 /* גיליון בחירת שחקן                                                   */
 /* ================================================================== */
 
 function PlayerSheet({
   slot, pool, teamById, teams, lineup, rules, onClose, onSelect,
-  opponentShortByTeam, opponentLongByTeam, pricing, remaining,
+  opponentShortByTeam, opponentLongByTeam, pricing, remaining, progress,
 }: {
+  progress: { filled: number; size: number };
   slot: LineupSlot;
   pool: PoolPlayer[];
   teamById: Map<string, TeamMeta>;
@@ -1043,9 +1167,11 @@ function PlayerSheet({
    *   'players' — הרשימה השטוחה, ממוינת לפי שווי. מהיר למי שיודע.
    *   'teams'   — קודם בוחרים קבוצה, אחר כך שחקן. טבעי למי שחושב
    *               "מי מנצח השבוע" ורק אז "מי משם".
-   * הברִיף מבקש את השנייה ל-11 ומדגיש: לשמור את הראשונה כחלופה.
+   * הברִיף מבקש את השנייה ל-11 ומדגיש: לשמור את הראשונה כחלופה — ולכן
+   * ב-11 (בלי מחירים) נפתחים בקבוצות, וב-5 ברשימה לפי שווי.
    */
-  const [browse, setBrowse] = useState<'players' | 'teams'>('players');
+  const [browse, setBrowse] = useState<'players' | 'teams'>(pricing ? 'players' : 'teams');
+  const [showOut, setShowOut] = useState(false);
   const [openTeam, setOpenTeam] = useState<string | null>(null);
 
   const nameOf = useMemo(
@@ -1106,6 +1232,12 @@ function PlayerSheet({
   }, [pool, slot.position, slot.playerId, query, lineupWithout, rules, teamById, pricing, budgetForSlot, browse, openTeam]);
 
   const available = candidates.filter((c) => !c.block.blocked && !c.tooExpensive).length;
+  const out = candidates.length - available;
+  /* ★ מי שאי אפשר לבחור מקופל מתחת לרשימה. בחיפוש או בתוך קבוצה הוא נפתח לבד — שם שואלים "למה לא". */
+  const expanded = showOut || !!query.trim() || !!openTeam;
+  const shown = expanded ? candidates : candidates.slice(0, available);
+  /** חיפוש מנצח את רשת הקבוצות: מי שמקליד שם רוצה שחקן, לא קבוצה. */
+  const gridOpen = browse === 'teams' && !openTeam && !query.trim();
 
   return (
     <div
@@ -1126,9 +1258,10 @@ function PlayerSheet({
         <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-chalk/25" />
 
         <div className="px-4 py-3">
-          <div className="flex items-baseline justify-between">
-            <h2 className="font-press text-lg font-black">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-baseline gap-2 font-press text-lg font-black">
               {t('lineup.picker.pick', { pos: t(POSITION_KEY[slot.position]) })}
+              <span className="num text-[13px] text-gold" dir="ltr">{progress.filled}/{progress.size}</span>
             </h2>
             <span className="flex items-center gap-2 text-[12px] text-chalk-dim">
               <span><span dir="ltr" className="num">{available}</span> {t('lineup.picker.available')}</span>
@@ -1143,7 +1276,7 @@ function PlayerSheet({
             {t('lineup.picker.oneTeamNote')}
             {remaining !== undefined && (
               <>
-                {' '}{withNum(t('lineup.picker.leftM'), (budgetForSlot ?? remaining).toFixed(1), 'text-gold')}
+                {' '}{withNum(t('lineup.picker.leftM'), `${(budgetForSlot ?? remaining).toFixed(1)}M€`, 'text-gold')}
               </>
             )}
           </p>
@@ -1158,7 +1291,7 @@ function PlayerSheet({
               <button
                 key={id}
                 onClick={() => { setBrowse(id); setOpenTeam(null); }}
-                className={`tap flex-1 rounded-full py-1.5 text-xs font-black
+                className={`tap flex-1 rounded-full py-1.5 text-[13px] font-black
                             transition-colors duration-200 ease-brand ${
                               browse === id ? 'bg-gold text-night' : 'text-chalk-dim'
                             }`}
@@ -1181,7 +1314,7 @@ function PlayerSheet({
         </div>
 
         {/* ---- בחירת קבוצה ---- */}
-        {browse === 'teams' && !openTeam ? (
+        {gridOpen ? (
           <TeamGrid
             teams={teams}
             pool={pool}
@@ -1199,12 +1332,15 @@ function PlayerSheet({
             className="tap mx-4 mb-2 flex items-center gap-1.5 rounded-full bg-night px-3 py-1.5
                        text-xs font-black text-chalk-dim"
           >
-            <span aria-hidden>→</span> {t('lineup.picker.allTeams')}
+            <span aria-hidden className="ltr:rotate-180">→</span> {t('lineup.picker.allTeams')}
             <span className="text-chalk">· {teamById.get(openTeam)?.name}</span>
           </button>
         )}
         <ul className="max-h-[60dvh] overflow-y-auto overscroll-contain px-2 pb-4">
-          {candidates.map(({ p, block, tooExpensive }) => {
+          {available === 0 && (
+            <li className="px-3 py-4 text-center text-[13px] text-chalk-dim">{t('lineup.picker.noneFit')}</li>
+          )}
+          {shown.map(({ p, block, tooExpensive }) => {
             const team = teamById.get(p.teamId);
             const occupant = block.occupiedBy ? nameOf.get(block.occupiedBy) : undefined;
             return (
@@ -1214,7 +1350,7 @@ function PlayerSheet({
                   onClick={() => onSelect(p)}
                   aria-disabled={block.blocked || tooExpensive}
                   className={[
-                    'tap flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-start',
+                    'tap flex min-h-[56px] w-full items-center gap-3 rounded-xl px-2 py-1.5 text-start',
                     'transition-colors duration-200 ease-brand',
                     block.blocked
                       // ★ האפרה + קו חוצה: ברור מיד שאי אפשר, ולמה
@@ -1243,25 +1379,27 @@ function PlayerSheet({
                     {/* שורה 1: השם, ולידו תג הקבוצה בצבעי המועדון. */}
                     <span className="flex items-center gap-1.5">
                       <bdi className={[
-                        'min-w-0 flex-1 truncate text-[14.5px] font-black',
+                        'min-w-0 flex-1 truncate text-[15.5px] font-black',
                         block.blocked ? 'line-through decoration-flare/70' : '',
                       ].join(' ')}>
                         {p.name}
                       </bdi>
-                      <TeamTag
-                        teamId={p.teamId}
-                        short={team?.short}
-                        name={team?.name}
-                        size="xs"
-                        muted={block.blocked}
-                      />
+                      {!openTeam && (
+                        <TeamTag
+                          teamId={p.teamId}
+                          short={team?.short}
+                          name={team?.name}
+                          size="xs"
+                          muted={block.blocked}
+                        />
+                      )}
                     </span>
 
                     {/* ★ שורה 2 היא **סיבה**, לא חזרה על שם הקבוצה.
                         קודם היא פתחה ב-`team?.name` בכל מצב, ולכן
                         השם הופיע פעמיים בכל שורה ודחק את המידע
                         שבאמת מבדיל — נגד מי משחקים, ולמה חסום. */}
-                    <span className="mt-0.5 block truncate text-[11.5px] text-chalk-dim">
+                    <span className="mt-0.5 block truncate text-[12.5px] text-chalk-dim">
                       {p.status && !block.blocked && (
                         <span className="me-1.5 rounded-sm bg-flare/15 px-1 py-[1px] text-[10px] font-black uppercase text-flare">
                           {t(p.status === 'injured' ? 'board.status.injured' : 'board.status.suspended')}
@@ -1284,7 +1422,7 @@ function PlayerSheet({
                     <span
                       dir="ltr"
                       className={[
-                        'num shrink-0 rounded-lg px-2 py-1 text-xs font-bold',
+                        'num min-w-[48px] shrink-0 rounded-lg px-2 py-1.5 text-center text-[13px] font-bold',
                         tooExpensive ? 'bg-flare/15 text-flare' : 'bg-gold/15 text-gold',
                       ].join(' ')}
                     >
@@ -1297,6 +1435,14 @@ function PlayerSheet({
               </li>
             );
           })}
+          {out > 0 && !expanded && (
+            <li className="px-2 pt-2">
+              <button type="button" onClick={() => setShowOut(true)}
+                      className="tap w-full rounded-xl border border-gold/20 text-[13px] font-bold text-chalk-2">
+                {t('lineup.picker.showOut', { n: out })}
+              </button>
+            </li>
+          )}
         </ul>
         </>
         )}
@@ -1310,12 +1456,10 @@ function PlayerSheet({
 /* ================================================================== */
 
 /**
- * ★ הברִיף מבקש "כרטיסי קבוצה מבוססי לוגו". אין לנו לוגואים
- *   מורשים, ולכן הכרטיס בנוי מהערכה עצמה: צבע המועדון כרקע,
- *   קיצור השם בדיו שנבחר לפי ניגודיות מדודה. התוצאה מזוהה מיד
- *   ולא מפרה זכויות של אף מועדון.
+ * ★ הברִיף ביקש "כרטיסי קבוצה מבוססי לוגו": הסמל במרכז, השם, היריבה,
+ *   ופס בצבע המועדון. אריחי צבע מלאים הפכו את הרשת לשלט, והסמל לא נראה.
  *
- * קבוצה שכבר תפוסה בהרכב מוצגת נעולה במקום להיעלם — אותו עיקרון
+ * קבוצה שכבר תפוסה בהרכב מוצגת נעולה בסוף, לא נעלמת — אותו עיקרון
  * שמנחה את רשימת השחקנים.
  */
 function TeamGrid({
@@ -1338,40 +1482,36 @@ function TeamGrid({
     return m;
   }, [pool, position]);
 
+  const rows = teams
+    .map((t) => ({ t, out: teamBlock(lineup, t.id, rules).blocked, n: counts.get(t.id) ?? 0 }))
+    .sort((a, b) => Number(a.out || a.n === 0) - Number(b.out || b.n === 0));
+
   return (
     <ul className="grid max-h-[60dvh] grid-cols-3 gap-2 overflow-y-auto overscroll-contain
                    px-3 pb-4 sm:grid-cols-4">
-      {teams.map((t) => {
-        const block = teamBlock(lineup, t.id, rules);
-        const n = counts.get(t.id) ?? 0;
-        const kit = teamColor(t.id);
+      {rows.map(({ t, out, n }) => {
+        const off = out || n === 0;
         return (
           <li key={t.id}>
             <button
-              disabled={block.blocked || n === 0}
+              disabled={off}
               onClick={() => onPick(t.id)}
               className={[
-                'tap flex w-full flex-col items-center gap-1 rounded-2xl px-2 py-3',
-                'ring-1 ring-inset ring-gold/15 transition-transform duration-200 ease-brand',
-                block.blocked || n === 0
-                  ? 'cursor-not-allowed opacity-40 grayscale'
-                  : 'active:scale-[0.97]',
+                'tap relative flex h-full w-full flex-col items-center gap-1 overflow-hidden rounded-2xl bg-night px-1.5 pb-3 pt-2.5',
+                'ring-1 ring-inset ring-gold/20 transition-transform duration-200 ease-brand',
+                off ? 'cursor-not-allowed opacity-45 grayscale' : 'active:scale-[0.97] active:bg-night-3',
               ].join(' ')}
-              style={{ background: kit.primary }}
             >
-              <span
-                className="font-poster text-lg leading-none"
-                style={{ color: kit.ink }}
-              >
-                {t.short}
-              </span>
-              <span className="text-[10px] font-bold" style={{ color: kit.ink, opacity: 0.75 }}>
-                {block.blocked
+              <TeamCrest teamId={t.id} short={t.short} size={38} />
+              <span className="line-clamp-2 w-full text-balance text-center text-[12.5px] font-black leading-tight text-chalk"><bdi>{t.name}</bdi></span>
+              <span className="mt-auto w-full truncate text-center text-[11.5px] font-bold leading-tight text-chalk-dim">
+                {out
                   ? tt('lineup.picker.taken')
                   : opponentShortByTeam?.[t.id]
-                    ? tt('lineup.picker.vs', { opp: opponentShortByTeam[t.id] })
+                    ? <bdi>{tt('lineup.picker.vs', { opp: opponentShortByTeam[t.id] })}</bdi>
                     : tt('lineup.picker.nPlayers', { n })}
               </span>
+              <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1" style={{ background: teamColor(t.id).primary }} />
             </button>
           </li>
         );

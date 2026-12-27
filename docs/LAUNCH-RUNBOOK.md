@@ -146,3 +146,13 @@ on load (`src/lib/league.ts → takeIncomingLeague`) and kept in memory + sessio
 
 - «תוצאה שגויה» לא דורשת אדם: `game.witness_tick()` משווה שלושה מקורות כל רבע שעה ומתקן. בדיקה: `select * from shared.v_confirmed_results where not confirmed order by kickoff desc;`
 - משחק ישן מ-72 שעות שנתקע ב-`live`: הרצת `sweep` למחזור שלו, ואז `select game.request_rescore('<code>');`.
+
+## Squads and prices (db/74)
+
+- `pg_cron dubid-squads` runs `game.squads_tick()` every ten minutes between 04:00 and 07:00 Athens (winter). One step for one league per tick; each league comes around once a week, and only while it has no `open` round: read the clubs' squads, plan, apply, read season lines (`dubid-season-stats`), reprice.
+- A plan that closes, adds or moves more than an eighth of a league is not applied. It waits in the admin panel (leagues → squad alignment), marked in red.
+- Kill switch: the same box in the admin panel, or `UPDATE game.ingest_config SET squads_auto = FALSE;`.
+- Prices are 1 to 5 by the season's statistics, inside league and position (formula in `db/74`, §3). `core.squads.price_locked = TRUE` keeps a price by hand. A submitted lineup keeps the price it was submitted with.
+- By hand, as the service role: `SELECT game.reprice_from_stats('EN_PL', TRUE);` shows how many would change, `FALSE` writes. Every run is one row in `game.audit_logs` (`reprice_from_stats`) holding old and new prices.
+- Positions are a game decision. The provider calls wingers forwards; here they are midfielders. A position is changed only with a second source or match line-ups (28 were, on 27.12.2026).
+

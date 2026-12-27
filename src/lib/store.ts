@@ -1412,6 +1412,18 @@ export async function adminSquadSyncReport(league: string): Promise<SquadSyncRep
   return (data ?? null) as SquadSyncReport | null;
 }
 
+/** ★ db/74: עדכון שבועי של סגלים ומחירים — מצב, ומתג כיבוי. אדמין בלבד. */
+export interface SquadsAuto {
+  enabled: boolean;
+  leagues: Array<{ league: string; step: string; doneAt: string | null; prices: Record<string, number> | null;
+                   note: { held?: boolean; applied?: Record<string, number>; prices?: { ok: boolean; changed?: number; reason?: string } } }>;
+}
+export async function adminSquadsAuto(enabled?: boolean): Promise<SquadsAuto> {
+  const { data, error } = await supabase.rpc('admin_squads_auto', { p_enabled: enabled ?? null });
+  if (error) throw new Error(errorCode(error));
+  return data as SquadsAuto;
+}
+
 /** ★ db/62: מצב כל הליגות במבט אחד. אדמין בלבד. */
 export async function adminLeaguesOverview(): Promise<LeagueOverviewRow[]> {
   const { data, error } = await supabase.rpc('admin_leagues_overview');

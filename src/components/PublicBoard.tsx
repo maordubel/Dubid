@@ -106,15 +106,15 @@ function Fixture({ f }: { f: BoardFixture }) {
 
   return (
     <li
-      className={`relative flex items-center gap-2 overflow-hidden rounded-xl border px-3 py-2.5
+      className={`relative flex items-center gap-2 overflow-hidden rounded-xl border px-3 py-3
                   ${live ? 'border-flare/45 bg-flare/[0.06]' : 'border-gold/12 bg-night-2'}`}
     >
       {/* ★ הפס האדום הוא הסימן היחיד שצריך מרחוק: המשחק הזה רץ עכשיו. */}
       {live && <span className="absolute inset-y-0 start-0 w-[3px] bg-flare" />}
 
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
-        <TeamCrest teamId={f.home} short={homeName} size={20} />
-        <span className="min-w-0 flex-1 truncate text-[12.5px] font-bold text-chalk">
+        <TeamCrest teamId={f.home} short={homeName} size={26} />
+        <span className="min-w-0 flex-1 truncate text-[14px] font-bold text-chalk">
           <bdi>{homeName}</bdi>
         </span>
       </div>
@@ -125,14 +125,14 @@ function Fixture({ f }: { f: BoardFixture }) {
              כרצף ספרות שמוצג שמאל→ימין, והשער של הקבוצה הביתית (בצד ימין)
              הופיע בצד שמאל — כלומר התוצאה הפוכה. בפלקס הסדר נקבע לפי הכיוון. */
           <span dir={dir}
-                className={`inline-flex items-center gap-1 text-[15px] font-black ${live ? 'text-flare' : 'text-chalk'}`}>
+                className={`inline-flex items-center gap-1 text-[18px] font-black ${live ? 'text-flare' : 'text-chalk'}`}>
             <span className="num">{f.homeGoals}</span><span className="opacity-40">:</span><span className="num">{f.awayGoals}</span>
           </span>
         ) : (
-          <span className="num text-[11px] text-chalk-dim">{kickoffLabel(f.kickoff, locale)}</span>
+          <span className="num text-[12px] text-chalk-2">{kickoffLabel(f.kickoff, locale)}</span>
         )}
         {(live || done || off) && (
-          <span className={`block text-[9.5px] font-black ${
+          <span className={`block text-[11px] font-black ${
             live ? 'text-flare' : off ? 'text-armband' : 'text-chalk-dim'}`}>
             {live && <span className="me-1 inline-block size-1.5 animate-pulse rounded-full bg-flare" />}
             {STATUS_KEY[f.status] ? t(STATUS_KEY[f.status]!) : ''}
@@ -141,10 +141,10 @@ function Fixture({ f }: { f: BoardFixture }) {
       </div>
 
       <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
-        <span className="min-w-0 flex-1 truncate text-end text-[12.5px] font-bold text-chalk">
+        <span className="min-w-0 flex-1 truncate text-end text-[14px] font-bold text-chalk">
           <bdi>{awayName}</bdi>
         </span>
-        <TeamCrest teamId={f.away} short={awayName} size={20} />
+        <TeamCrest teamId={f.away} short={awayName} size={26} />
       </div>
     </li>
   );
@@ -256,15 +256,15 @@ function Standings({ st, accent }: { st: LeagueStandings; accent: string }) {
 
   return (
     <section aria-label={t('board.st.caption')}>
-      <table className="w-full table-fixed border-collapse text-[12.5px]">
+      <table className="w-full table-fixed border-collapse text-[13.5px]">
         <caption className="sr-only">{t('board.st.caption')}</caption>
         <thead>
-          <tr className="border-b text-[10.5px] font-black uppercase tracking-wide text-chalk-dim"
+          <tr className="border-b text-[11.5px] font-black text-chalk-dim"
               style={{ borderColor: NP.rule }}>
             <th scope="col" className="w-7 py-2 text-center">{t('board.st.pos')}</th>
             <th scope="col" className="py-2 text-start">{t('board.st.team')}</th>
-            <th scope="col" className="w-8 py-2 text-center">{t('board.st.played')}</th>
-            <th scope="col" className="hidden w-16 py-2 text-center sm:table-cell">{t('board.st.wdl')}</th>
+            <th scope="col" className="w-7 py-2 text-center">{t('board.st.played')}</th>
+            <th scope="col" className="w-[62px] py-2 text-center max-[339px]:hidden">{t('board.st.wdl')}</th>
             <th scope="col" className="w-10 py-2 text-center">{t('board.st.gd')}</th>
             <th scope="col" className="w-10 py-2 text-center">{t('board.st.pts')}</th>
           </tr>
@@ -276,9 +276,9 @@ function Standings({ st, accent }: { st: LeagueStandings; accent: string }) {
             const top = r.position === 1;
             const bottom = r.position === n;
             return (
-              <tr key={r.team} className="border-b" style={{ borderColor: 'rgba(216,178,92,.10)' }}>
+              <tr key={r.team} className="h-[46px] border-b even:bg-chalk/[.025]" style={{ borderColor: 'rgba(216,178,92,.10)' }}>
                 <td className="py-2 text-center">
-                  <span className="num inline-grid h-5 min-w-5 place-items-center rounded-sm px-1 text-[11px] font-black"
+                  <span className="num inline-grid h-6 min-w-6 place-items-center rounded px-1 text-[12.5px] font-black"
                         style={top ? { background: accent, color: '#fff' }
                              : bottom ? { boxShadow: 'inset 0 0 0 1px rgba(196,52,47,.6)', color: '#E0574F' }
                              : { color: '#BFB49A' }}>
@@ -286,13 +286,13 @@ function Standings({ st, accent }: { st: LeagueStandings; accent: string }) {
                   </span>
                 </td>
                 <td className="py-2">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <TeamCrest teamId={r.team} short={name} size={18} />
+                  <div className="flex min-w-0 items-center gap-2">
+                    <TeamCrest teamId={r.team} short={name} size={24} />
                     <span className="min-w-0 truncate font-bold text-chalk"><bdi>{name}</bdi></span>
                   </div>
                 </td>
                 <td className="num py-2 text-center text-chalk-2">{r.played}</td>
-                <td className="num hidden py-2 text-center text-chalk-dim sm:table-cell">
+                <td className="num py-2 text-center text-[12.5px] text-chalk-dim max-[339px]:hidden">
                   {r.won}-{r.drawn}-{r.lost}
                 </td>
                 {/* ★ הסימן בגופן רגיל: ב-Anton ה-"+" דק עד שהוא נקרא כ-"−" — הפרש חיובי נראה שלילי. */}
@@ -302,7 +302,7 @@ function Standings({ st, accent }: { st: LeagueStandings; accent: string }) {
                     <span className="num">{Math.abs(r.goalDiff)}</span>
                   </span>
                 </td>
-                <td className="num py-2 text-center text-[14px] font-black text-gold">{r.points}</td>
+                <td className="num py-2 text-center text-[16px] font-black text-gold">{r.points}</td>
               </tr>
             );
           })}
