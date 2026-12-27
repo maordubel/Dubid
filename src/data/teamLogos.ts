@@ -22,6 +22,9 @@
  * לא נשברת אף פעם.
  */
 
+import { crestUrl } from '../../ecosystem/crests/index.mjs';
+import { TEAMS } from './squads.ts';
+
 /** מזהה קבוצה → slug בספריית הסמלים. null = אין סמל, ליפול לחולצה. */
 const LOGO_SLUG: Record<string, string | null> = {
   T1:  'hapoel-beer-sheva',
@@ -40,10 +43,19 @@ const LOGO_SLUG: Record<string, string | null> = {
   T14: 'hapoel-petah-tikva',
 };
 
-/** נתיב לסמל, או null אם אין. */
+/**
+ * נתיב לסמל, או null אם אין.
+ *
+ * ★ שלוש הליגות האחרות: הסמל מגיע מספריית הסמלים האחת של היקום
+ *   (`ecosystem/crests`, המוגשת מאופסיידס) לפי השם האנגלי מהשרת — בלי עותק שני.
+ *   עד 27.12.2026 כל הקבוצות באנגליה, ספרד ויוון הוצגו כריבוע צבע.
+ * ★ `public_board` מחזיר "3" ולא "T3" — אותו מזהה, אותו סמל.
+ */
 export function teamLogo(teamId: string): string | null {
-  const slug = LOGO_SLUG[teamId];
-  return slug ? `/logos/${slug}.png` : null;
+  const id = /^\d+$/.test(teamId) ? `T${teamId}` : teamId;
+  if (id in LOGO_SLUG) return LOGO_SLUG[id] ? `/logos/${LOGO_SLUG[id]}.png` : null;
+  const en = TEAMS.find((t) => t.id === id)?.nameEn;
+  return en ? crestUrl(en) : null;
 }
 
 export function hasLogo(teamId: string): boolean {

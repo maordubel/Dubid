@@ -33,6 +33,7 @@ import { GameweekStatus, isSubmissionOpen, type Gameweek } from './lib/gameweek.
 import { serverNow } from './lib/serverTime.ts';
 import { SquadPicker, type PoolPlayer, type TeamMeta } from './components/SquadPicker.tsx';
 import { ShareCard } from './components/ShareCard.tsx';
+import { NextRoundCard } from './components/NextRoundCard.tsx';
 import { PublicBoard } from './components/PublicBoard.tsx';
 import { AccountSheet } from './components/AccountSheet.tsx';
 import { RegisterNudge, readDismissed } from './components/RegisterNudge.tsx';
@@ -1058,6 +1059,19 @@ function MainApp() {
             onShare={() => { setRevealBack('lineup'); setReveal(buildReveal(entry)); }}
             mode={entry.mode}
           />
+        ) : roundUse !== 'build' ? (
+          /* ★ מחזור סגור בלי הגשה: לא מגרש ריק שאי אפשר להגיש ממנו, אלא מתי חוזרים ולאן הולכים. */
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="mx-auto w-full max-w-lg pb-6 pt-4 text-center">
+              <h2 className="font-press text-[22px] font-black text-chalk">{t('round.closedTitle', { n: lobbyGameweek.number })}</h2>
+              <p className="mx-6 mt-1 text-[13px] leading-snug text-chalk-2">{t('round.closedBody')}</p>
+              <div className="mt-3 text-start"><NextRoundCard code={gwCode()} nowMs={nowMs} /></div>
+              <button type="button" onClick={() => setTab('leaderboard')}
+                      className="tap mt-4 min-h-[44px] rounded-full bg-gradient-to-b from-gold-light to-gold px-7 font-poster text-[14px] text-gold-ink">
+                {t('round.closedCta')}
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="relative flex min-h-0 flex-1 flex-col">
             {mode === 'full' && resolved.isDemo && capacityIssue && (

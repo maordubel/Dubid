@@ -60,7 +60,8 @@ export function TeamCrest({
         decoding="async"
         onError={() => setFailed(true)}
         className={`object-contain ${fluid ? 'aspect-square w-full' : ''} ${className}`}
-        style={fluid ? undefined : { width: px, height: px }}
+        /* קו אור דק: סמל כחול-כהה (טוטנהאם, מכבי ת״א) נעלם על רקע לילה */
+        style={{ ...(fluid ? {} : { width: px, height: px }), filter: 'drop-shadow(0 0 .6px rgba(255,255,255,.85))' }}
       />
     );
   }
