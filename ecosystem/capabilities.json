@@ -66,6 +66,8 @@
 
     {"id": "anonymous-wall", "owner": "fuckyou", "path": "fy_* RPCs (fy_add, fy_vote, fy_report, fy_lookup)", "what": "Anonymous wall with rate limits and report-based moderation. Own Supabase project, nothing on Football Master.", "status": "live", "consumers": "fuckyou", "couldUse": "a temporary derby wall opened from core.fixtures"},
     {"id": "wall-cards", "owner": "fuckyou", "path": "src/app/n/[id]/story ; src/lib/og.tsx", "what": "Story and OG card per entry.", "status": "live", "consumers": "fuckyou"},
-    {"id": "daily-bot", "owner": "fuckyou", "path": "src/lib/bot/ ; src/app/api/bot/", "what": "Daily bot that keeps the wall alive.", "status": "live", "consumers": "fuckyou"}
+    {"id": "daily-bot", "owner": "fuckyou", "path": "src/lib/bot/ ; src/app/api/bot/", "what": "Daily bot that keeps the wall alive.", "status": "live", "consumers": "fuckyou"},
+    {"id": "doors", "owner": "ecosystem", "path": "ecosystem/sql/0008_doors.sql ; ecosystem/sdk.ts (doors, openDoors, roundPath, matchPath, clubPath)", "what": "What is open next door right now: DUBID rounds that take a line-up, OFFSIDES matches with a joinable arena, the FAN LIFE club page of a team. Every cross-app banner and in-text link is built from it and expires at the real deadline.", "status": "live", "consumers": "dubid, offsides", "couldUse": "fanlife (hubDecision, marketing slots), theworker (match page)"},
+    {"id": "marks", "owner": "offsides", "path": "scripts/marks (marks.txt, build.py) ; src/assets/marks.woff2", "what": "The house's own drawn marks: 124 original glyphs that stand in for 220 emoji, plus chamfered shirt numerals, as one 12KB font per app. Two cuts from the same drawings: round pen (OFFSIDES), press cut (DUBID). Add a drawing to marks.txt and rebuild.", "status": "live", "consumers": "offsides, dubid", "couldUse": "fanlife (share cards, marketing pictures), theworker, fuckyou"}
   ]
 }

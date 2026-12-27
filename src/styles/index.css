@@ -1,3 +1,13 @@
+/* הסימנים וספרות החולצה שלנו. המקור והבנייה: maordubel/Offsides, scripts/marks. */
+@font-face {
+  font-family: "Dubel Marks"; src: url("../assets/marks.woff2") format("woff2"); font-display: block;
+  unicode-range: U+203C, U+2139, U+231B, U+23F0-23F1, U+23F3, U+23F8, U+25D0, U+2605, U+2611, U+2620, U+2630, U+2668, U+267B, U+2691, U+2694, U+2696, U+2699, U+26A0-26A1, U+26AA, U+26B0, U+26BD, U+26D4, U+26F3, U+2705, U+2708-2709, U+270E-270F, U+2713-2717, U+2726, U+2728, U+274C, U+274E, U+2753-2755, U+2757, U+2764, U+2795-2796, U+2B50, U+1F0CF, U+1F30A, U+1F30D-1F310, U+1F313, U+1F317, U+1F319, U+1F31F, U+1F331, U+1F33F, U+1F381, U+1F386-1F387, U+1F389-1F38A, U+1F396, U+1F39F, U+1F3A8, U+1F3AA-1F3AB, U+1F3AE-1F3AF, U+1F3B2, U+1F3B5-1F3B6, U+1F3BD, U+1F3C0-1F3C1, U+1F3C5-1F3C6, U+1F3D7, U+1F3DF, U+1F3F7, U+1F409, U+1F410, U+1F42F, U+1F432, U+1F43A, U+1F43C, U+1F441, U+1F447-1F449, U+1F44B, U+1F44F, U+1F451, U+1F455, U+1F45F, U+1F464-1F465, U+1F47B, U+1F47D, U+1F480, U+1F48E, U+1F499, U+1F49C, U+1F4A0-1F4A1, U+1F4A3-1F4A5, U+1F4A8, U+1F4AA, U+1F4AC, U+1F4B0, U+1F4B8, U+1F4BE, U+1F4C1, U+1F4C4-1F4C6, U+1F4C8-1F4CB, U+1F4D6, U+1F4D8, U+1F4DC-1F4DE, U+1F4E2-1F4E8, U+1F4EC, U+1F4EF, U+1F4F1-1F4F2, U+1F4F7-1F4F8, U+1F4FA, U+1F501, U+1F504, U+1F50C-1F50E, U+1F510-1F514, U+1F517, U+1F522, U+1F525, U+1F52E, U+1F534-1F535, U+1F550, U+1F579, U+1F58A, U+1F5C2, U+1F5C4, U+1F5D2-1F5D3, U+1F5DD, U+1F5E8, U+1F60E-1F60F, U+1F634, U+1F642, U+1F648, U+1F680, U+1F6A7-1F6AB, U+1F6CD, U+1F6D1-1F6D2, U+1F6E0-1F6E1, U+1F7E0-1F7E2, U+1F7E5, U+1F7E8-1F7E9, U+1F911, U+1F915-1F916, U+1F91D, U+1F920-1F921, U+1F926, U+1F92B, U+1F92F, U+1F937, U+1F945, U+1F947-1F94A, U+1F977, U+1F97E, U+1F981-1F982, U+1F985, U+1F988, U+1F98A, U+1F9A5, U+1F9B8, U+1F9D9, U+1F9E0, U+1F9E4, U+1F9E8, U+1FA79, U+1FAA6, U+FE0F;
+}
+@font-face {
+  font-family: "Dubel Numerals"; src: url("../assets/marks.woff2") format("woff2"); font-display: swap;
+  unicode-range: U+25, U+2B-3A, U+2013, U+2212;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -45,7 +55,7 @@
   body {
     @apply bg-night text-chalk;
     margin: 0;
-    font-family: 'Almoni Neue', Assistant, Heebo, system-ui, sans-serif;
+    font-family: 'Dubel Marks', 'Almoni Neue', Assistant, Heebo, system-ui, sans-serif;
     /* אפליקציה ולא אתר: הדף לא נגלל, רק אזורים פנימיים */
     overscroll-behavior-y: none;
     -webkit-tap-highlight-color: transparent;
@@ -65,6 +75,26 @@
     color: #8a8069;
     white-space: nowrap;
   }
+
+  /* טבלה מודפסת: פס כבד למעלה, קו דק למטה, בלי פינות של כרטיס. */
+  .press-table { background: #14100b; border-top: 4px double rgba(216,178,92,.72); border-bottom: 1px solid rgba(216,178,92,.42); }
+
+  /* ---- הבית הגדול: גזיר, קישור בתוך משפט, ושורת הבית (NextDoor.tsx) ---- */
+  .door-clip { position: relative; display: flex; align-items: stretch; background: #17120c; border: 1px dashed rgba(216,178,92,.5); }
+  /* בטלפון נמוך המגרש קודם: הגזיר מוותר על מקומו במסך הנעול */
+  @media (max-height: 700px) { .door-clip[data-door='locked'] { display: none; } }
+  .door-clip-link { display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px; min-height: 64px; padding: 8px 10px; text-align: start; }
+  .door-clip-link:active { background: rgba(216,178,92,.08); }
+  .door-clip-x { width: 44px; flex-shrink: 0; font-size: 18px; color: #8a8069; border-inline-start: 1px dashed rgba(216,178,92,.3); }
+  .door-ink { color: #F0D693; font-weight: 700; text-decoration: underline; text-decoration-color: #C4342F; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  .door-prose p { margin-top: 2px; font-size: 13.5px; line-height: 2; color: #BFB49A; }
+  .house-line { display: grid; grid-template-columns: repeat(3, 1fr); border-block: 1px solid rgba(216,178,92,.42); }
+  .house-line > * { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 88px; padding: 10px 4px; text-align: center; font-size: 11px; line-height: 1.3; color: #BFB49A; }
+  .house-line > * + * { border-inline-start: 1px solid rgba(216,178,92,.24); }
+  .house-line img { height: 34px; width: 34px; object-fit: contain; }
+  .house-line b { font-size: 11.5px; color: #EDE4CE; }
+  .house-line [aria-current] { background: rgba(216,178,92,.07); }
+  .house-line a:active { background: rgba(216,178,92,.1); }
 
   /* אותיות מרווחות לתוויות מדור. */
   .press-spaced { letter-spacing: 4px; }
@@ -88,7 +118,7 @@
 
   /* מספרים לא מתהפכים ב-RTL ולא רוקדים בין רינדורים */
   .num {
-    font-family: Anton, Archivo, ui-monospace, monospace;
+    font-family: 'Dubel Marks', 'Dubel Numerals', Anton, Archivo, ui-monospace, monospace;
     font-variant-numeric: tabular-nums;
     direction: ltr;
     unicode-bidi: isolate;

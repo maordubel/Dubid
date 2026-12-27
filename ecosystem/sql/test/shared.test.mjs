@@ -16,6 +16,7 @@ const sql3 = readFileSync(join(here, '..', '0003_club_ids.sql'), 'utf8')
 const sql4 = readFileSync(join(here, '..', '0004_fixtures.sql'), 'utf8')
 const sql5 = readFileSync(join(here, '..', '0005_feed_cache.sql'), 'utf8')
 const sql6 = readFileSync(join(here, '..', '0006_handoff_outcome.sql'), 'utf8')
+const sql8 = readFileSync(join(here, '..', '0008_doors.sql'), 'utf8')
 const db = new PGlite()
 
 await db.exec(`
@@ -242,4 +243,27 @@ assert.deepEqual(r, [{ outcome: 'lineup_submitted', n: 1 }])
 assert.ok(await denied('anon', `select * from shared.v_handoff_outcome`))
 assert.ok(await denied('authenticated', `select * from shared.v_handoff_outcome`))
 console.log('handoff outcome: ok')
+// 0008 · what is open next door
+await db.exec(sql8)
+await db.exec(sql8) // idempotent
+r = await one('anon', null, `select shared.doors()`)
+assert.equal(r.ok, true); assert.deepEqual(r.rounds, [], 'no game schema: an empty list, not an error'); assert.deepEqual(r.matches, [])
+assert.ok(r.clubs.some(c => c.club === 'hapoel-tel-aviv' && c.team === 'e7e0e6de-787d-4428-9e25-f2d6656cc249'))
+await db.exec(`
+  alter table core.leagues add column if not exists code text, add column if not exists country_code text, add column if not exists names jsonb, add column if not exists is_active boolean default true;
+  update core.leagues set code='IL_PREMIER', country_code='IL', names='{}', is_active=true;
+  create schema if not exists game; create schema if not exists offsides;
+  create table game.gameweeks (id uuid primary key default gen_random_uuid(), league_id uuid, code text, number int, status text, is_current boolean, lock_at timestamptz);
+  create function game.format_readiness(p uuid, m text) returns jsonb language sql as $$ select jsonb_build_object('canSubmit', m = 'five') $$;
+  create table offsides.matches (id uuid primary key default gen_random_uuid(), home_team text, away_team text, league text, kickoff timestamptz, status text, visible boolean, sport text, free_ref text);
+  create table offsides.arenas (match_id uuid, type text, status text, archived boolean, password_hash text);
+  insert into game.gameweeks (league_id, code, number, status, is_current, lock_at) select '11111111-1111-1111-1111-111111111111', c, n, s, true, now() + d
+    from (values ('gw-1',1,'open',interval '2 days'),('gw-2',2,'locked',interval '2 days'),('gw-3',3,'open',interval '5 minutes')) v(c,n,s,d);
+  insert into offsides.matches (home_team, away_team, league, kickoff, status, visible) values
+    ('A','B','L', now() + interval '1 day','scheduled',true), ('C','D','L', now() + interval '1 day','scheduled',true), ('E','F','L', now() - interval '1 hour','live',true);
+  insert into offsides.arenas select id, case when home_team = 'C' then 'private' else 'public' end, 'open', false, null from offsides.matches;`)
+r = await one('anon', null, `select shared.doors()`)
+assert.deepEqual(r.rounds.map(x => x.gw), ['gw-1'], 'only an open round with time left'); assert.equal(r.rounds[0].five, true); assert.equal(r.rounds[0].full, false)
+assert.deepEqual(r.matches.map(x => x.home), ['A'], 'only a match a stranger can join, before kick-off')
+console.log('doors: ok')
 console.log('ALL OK')

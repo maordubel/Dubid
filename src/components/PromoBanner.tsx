@@ -70,7 +70,9 @@ export function PromoBanner() {
       const now = Date.now();
       const seen = read<Seen>('local', KEY, {});
       const s = read<Session>('session', SKEY, blank());
-      const list = eligible(doc, PAGE, now, { israel: true }).filter((b) => !capped(b, seen, s.seen, now));
+      const list = eligible(doc, PAGE, now, { israel: true })
+        .filter((b) => !b.href.startsWith('https://dubid.dubelteam.com'))   // לא מפרסמים את DUBID בתוך DUBID
+        .filter((b) => !capped(b, seen, s.seen, now));
       return { now, seen, s, list };
     };
     const p0 = pool();

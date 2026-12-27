@@ -32,8 +32,10 @@
  * אחרי הפרסום — הנקודות של השחקן. אותה משבצת, ולכן ההרכב לא
  * "קופץ" ברגע שהתוצאות נכנסות; הוא רק מתמלא במשמעות.
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pitch } from './Pitch.tsx';
+import { NextDoorClip } from './NextDoor.tsx';
+import { FIXTURES } from '../data/fixtures.ts';
 import { Signed } from './ScoreBreakdown.tsx';
 import { lineText, eventBadges, type EventBadge } from '../lib/scoring/labels.ts';
 import type { ScoreLine } from '../lib/scoring/types.ts';
@@ -84,6 +86,9 @@ export function LockedLineup({
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const { t, locale } = useI18n();
+  const nowMs = Date.now();
+  const fixtureIds = FIXTURES.map((f) => f.id);
+  const myTeams = useMemo(() => lineup.slots.map((s) => s.teamId), [lineup]);
   const poolById = new Map(pool.map((p) => [p.id, p]));
   const teamById = new Map(teams.map((t) => [t.id, t]));
   const pointsByPlayer = new Map((score?.players ?? []).map((p) => [p.playerId, p.subtotal]));
@@ -278,6 +283,7 @@ export function LockedLineup({
 
         {/* ★ המסך היחיד שבו למשתמש **אין מה לעשות** עד שבת.
             רצועה אחת, אמביינטית, בלי לקטוע כלום. */}
+        <NextDoorClip nowMs={nowMs} fixtureIds={fixtureIds} myTeams={myTeams} place="locked" className="mt-2" />
       </div>
     </div>
   );

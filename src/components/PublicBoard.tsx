@@ -129,7 +129,7 @@ function Fixture({ f }: { f: BoardFixture }) {
             <span className="num">{f.homeGoals}</span><span className="opacity-40">:</span><span className="num">{f.awayGoals}</span>
           </span>
         ) : (
-          <span className="num text-[12px] text-chalk-2">{kickoffLabel(f.kickoff, locale)}</span>
+          <span className="text-[12px] font-bold text-chalk-2">{kickoffLabel(f.kickoff, locale)}</span>
         )}
         {(live || done || off) && (
           <span className={`block text-[11px] font-black ${

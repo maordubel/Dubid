@@ -73,10 +73,10 @@ export default {
          * בתוך גיליון בחירת שחקן נראית כמו טעות, וכותרת סאנס
          * בעמוד הראשי הורסת את כל האווירה.
          */
-        press:   ['"Frank Ruhl Libre"', '"David Libre"', 'Georgia', 'serif'],
-        display: ['"Narkiss Block"', 'Heebo', 'system-ui', 'sans-serif'],
-        poster:  ['Anton', 'Heebo', 'system-ui', 'sans-serif'],
-        sans:    ['"Almoni Neue"', 'Assistant', 'Heebo', 'system-ui', 'sans-serif'],
+        press:   ['"Dubel Marks"', '"Frank Ruhl Libre"', '"David Libre"', 'Georgia', 'serif'],
+        display: ['"Dubel Marks"', '"Narkiss Block"', 'Heebo', 'system-ui', 'sans-serif'],
+        poster:  ['"Dubel Marks"', '"Dubel Numerals"', 'Anton', 'Heebo', 'system-ui', 'sans-serif'],
+        sans:    ['"Dubel Marks"', '"Almoni Neue"', 'Assistant', 'Heebo', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
         /* ★ הקצה הזהוב. קו פנימי דק + הילה רכה מתחת.
@@ -107,7 +107,7 @@ export default {
       addUtilities({
         '.tap': { minHeight: '44px', minWidth: '44px' },
         '.num': {
-          fontFamily: 'Anton, Archivo, ui-monospace, monospace',
+          fontFamily: '"Dubel Marks", "Dubel Numerals", Anton, Archivo, ui-monospace, monospace',
           fontVariantNumeric: 'tabular-nums',
           direction: 'ltr',
           unicodeBidi: 'isolate',

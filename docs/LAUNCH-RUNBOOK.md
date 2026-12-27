@@ -62,7 +62,9 @@ SELECT code, status, is_current, lock_at FROM game.gameweeks
   בייצור מריצים רק את הקבצים החדשים (לא את RUN-ALL כולו — יש בו זרעים).
 - **Edge Functions:** המקור ב-`supabase/functions/*/_src/` + `ecosystem/feed/`.
   `node scripts/bundle-edge.mjs` מפיק `index.ts` אחד לכל פונקציה; פורסים אותו.
-- **אתר:** Vercel מ-`main`.
+- **אתר:** Cloud Run, דרך `maordubel/fanlife` → `.github/workflows/deploy-apps.yml` (כל שעה, או מיד:
+  `gh api -X POST repos/maordubel/fanlife/actions/workflows/deploy-apps.yml/dispatches -f ref=main -f 'inputs[app]=dubid'`).
+  Vercel בונה תצוגות מקדימות בלבד; הדומיין לא מוגש ממנו.
 
 ## 5. נסיגה
 
@@ -156,3 +158,8 @@ on load (`src/lib/league.ts → takeIncomingLeague`) and kept in memory + sessio
 - By hand, as the service role: `SELECT game.reprice_from_stats('EN_PL', TRUE);` shows how many would change, `FALSE` writes. Every run is one row in `game.audit_logs` (`reprice_from_stats`) holding old and new prices.
 - Positions are a game decision. The provider calls wingers forwards; here they are midfielders. A position is changed only with a second source or match line-ups (28 were, on 27.12.2026).
 
+## The doors to the other apps (contract v13, 27.12.2026)
+- `shared.doors()` (`ecosystem/sql/0008_doors.sql`, anon) says what is open now: OFFSIDES matches with a joinable arena, DUBID rounds that take a line-up, FAN LIFE club pages. DUBID reads it once per five minutes per tab (`src/lib/doors.ts`) and draws it in `src/components/NextDoor.tsx`.
+- No door on the screen is a normal state: nothing is open in this league. Check with `select shared.doors()`.
+- Clicks are counted in `shared.v_handoff_outcome` (moments `next_moment`, `back_to_story`).
+- Marks and shirt numerals: `src/assets/marks.woff2`, built in OFFSIDES by `scripts/marks/build.py`. A new drawing is a line in `marks.txt`, then both fonts are rebuilt.
