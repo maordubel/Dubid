@@ -70,7 +70,7 @@ export function map365Status(game: any): FixtureStatus {
   const text = String(game?.statusText ?? '');
   const noScore = typeof game?.homeCompetitor?.score === 'number' && game.homeCompetitor.score < 0
     && typeof game?.awayCompetitor?.score === 'number' && game.awayCompetitor.score < 0;
-  if (/postpon|cancel|abandon|suspend/i.test(text)) return /abandon/i.test(text) ? 'abandoned' : 'postponed';
+  if (/postpon|cancel|aband|suspend/i.test(text)) return /aband/i.test(text) ? 'abandoned' : 'postponed';
   if (group === 4 && noScore && num(game?.winner) <= 0) return 'postponed';
   if (ended365(game)) return 'finished';
   if (group === 3 || num(game?.gameTime) > 0) return 'live';
