@@ -84,7 +84,8 @@ export interface CachePolicy {
   staleMaxSec: number;
 }
 
-const finished365 = (g: any) => g && (Number(g.statusGroup) === 4 || g.gameTimeAndStatusDisplayType === 1);
+/* statusGroup only: display type 1 is also half-time, and a half-time copy must never live six hours. */
+const finished365 = (g: any) => g && Number(g.statusGroup) === 4;
 const live365 = (g: any) => g && Number(g.statusGroup) === 3;
 
 /** Defaults tuned for the free sources the universe uses today. */

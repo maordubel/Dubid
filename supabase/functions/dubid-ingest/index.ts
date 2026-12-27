@@ -741,6 +741,22 @@ export interface Scores365Config {
 const S365_BASE = 'https://webws.365scores.com/web';
 
 /**
+ * The ONE answer to "is this 365scores game over?".
+ *
+ * ★ 27.12.2026: `gameTimeAndStatusDisplayType === 1` means "show the status text instead of
+ *   the clock", which is true at full time AND AT HALF-TIME (statusGroup 3, "Halftime").
+ *   Reading it as "ended" settled matches on the half-time score and cached the half-time
+ *   payload for six hours. statusGroup decides; the other fields count only when it is absent.
+ */
+export function ended365(game: any): boolean {
+  if (!game) return false;
+  const group = num(game.statusGroup);
+  if (group > 0) return group === 4;
+  if (/half|break|interval/i.test(String(game.statusText ?? ''))) return false;
+  return num(game.winner) > 0 || game.gameTimeAndStatusDisplayType === 1;
+}
+
+/**
  * ★ טבלת הסטטוסים היא **שמרנית בכוונה**: כל מה שלא מזוהה
  *   בוודאות כ"הסתיים" חוזר כ-'scheduled'. מקור גיבוי שמכריז
  *   בטעות "הסתיים" יגרום לסגירת מחזור מוקדמת, וזה הנזק הגדול
@@ -756,11 +772,7 @@ export function map365Status(game: any): FixtureStatus {
     && typeof game?.awayCompetitor?.score === 'number' && game.awayCompetitor.score < 0;
   if (/postpon|cancel|abandon|suspend/i.test(text)) return /abandon/i.test(text) ? 'abandoned' : 'postponed';
   if (group === 4 && noScore && num(game?.winner) <= 0) return 'postponed';
-  const ended = game?.gameTimeAndStatusDisplayType === 1
-    || group === 4
-    || num(game?.winner) > 0;
-
-  if (ended) return 'finished';
+  if (ended365(game)) return 'finished';
   if (group === 3 || num(game?.gameTime) > 0) return 'live';
   return 'scheduled';
 }
@@ -1325,7 +1337,8 @@ export interface CachePolicy {
   staleMaxSec: number;
 }
 
-const finished365 = (g: any) => g && (Number(g.statusGroup) === 4 || g.gameTimeAndStatusDisplayType === 1);
+/* statusGroup only: display type 1 is also half-time, and a half-time copy must never live six hours. */
+const finished365 = (g: any) => g && Number(g.statusGroup) === 4;
 const live365 = (g: any) => g && Number(g.statusGroup) === 3;
 
 /** Defaults tuned for the free sources the universe uses today. */

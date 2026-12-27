@@ -164,6 +164,9 @@ test('משחק שלם → שורות שחקנים, כולל VAR כהתרעה ח�
 test('מקור גיבוי: כל מה שלא ודאי "הסתיים" נשאר scheduled', () => {
   assert.equal(map365Status({ statusGroup: 4 }), 'finished');
   assert.equal(map365Status({ winner: 1 }), 'finished');
+  /* ★ the real half-time payload (27.12.2026): display type 1 with group 3. It is live. */
+  assert.equal(map365Status({ statusGroup: 3, statusText: 'Halftime', gameTimeAndStatusDisplayType: 1, gameTime: 45 }), 'live');
+  assert.equal(map365Status({ statusGroup: 3, statusText: 'מחצית', gameTimeAndStatusDisplayType: 1, winner: 1 }), 'live');
   /* משחק נדחה: "הסתיים" בלי ניקוד (game 4776089 בסופרליגה היוונית) */
   const noScore = { statusGroup: 4, gameTimeAndStatusDisplayType: 1, winner: -1,
     homeCompetitor: { score: -1 }, awayCompetitor: { score: -1 } };
