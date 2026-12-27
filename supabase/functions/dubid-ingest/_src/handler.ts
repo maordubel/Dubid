@@ -362,7 +362,7 @@ Deno.serve(async (req) => {
   /**
    * `phase: 'witness'` — the second opinion (db/72, ecosystem/feed/second.ts).
    * Reads the finished matches both games are waiting to have confirmed, asks four free sources, stores what
-   * each one said, lets the database correct a wrong result, and fills a missing team sheet from FIFA.
+   * each one said (the database corrects a wrong result from them), and fills a missing team sheet from FIFA.
    */
   if ((phase as string) === 'witness') {
     const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
@@ -386,7 +386,7 @@ Deno.serve(async (req) => {
       if (error) return json({ ok: false, error: error.message }, 500);
       votes = Number(n ?? 0);
     }
-    const { data: corrected } = await supabase.rpc('apply_confirmed_results');
+    /* the correction itself happens in the next database tick: it also knows which published rounds to re-read */
 
     const sheets: unknown[] = [];
     const { data: gaps } = await supabase.rpc('lineup_gaps');
@@ -411,7 +411,7 @@ Deno.serve(async (req) => {
         sheets.push({ ref: g.fifaRef, report: error ? error.message : rep });
       } catch (err) { sheets.push({ ref: g.fifaRef, error: String(err).slice(0, 120) }); }
     }
-    return json({ ok: true, watched: watched.length, votes, down, corrected, sheets });
+    return json({ ok: true, watched: watched.length, votes, down, sheets });
   }
 
   if (phase === 'probe') {
