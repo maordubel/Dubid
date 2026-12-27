@@ -274,6 +274,11 @@ export type FixtureStatus = 'scheduled' | 'live' | 'finished' | 'postponed' | 'a
  */
 const fixtureStatusById = new Map<string, FixtureStatus>();
 
+const fixtureScoreById = new Map<string, [number, number]>();
+/** התוצאה כפי שהיא בשרת (חי או סופי), או `null` לפני הפתיחה. */
+export function fixtureScore(id: string): [number, number] | null {
+  return fixtureStatus(id) === 'scheduled' ? null : fixtureScoreById.get(id) ?? null;
+}
 export function fixtureStatus(id: string): FixtureStatus {
   return fixtureStatusById.get(id) ?? 'scheduled';
 }
@@ -340,7 +345,11 @@ export function applyLiveFixtures(payload: LiveFixturePayload): boolean {
   rebuildOpponents();
 
   fixtureStatusById.clear();
-  for (const f of raw) fixtureStatusById.set(f.id, (f.status ?? 'scheduled') as FixtureStatus);
+  fixtureScoreById.clear();
+  for (const f of raw) {
+    fixtureStatusById.set(f.id, (f.status ?? 'scheduled') as FixtureStatus);
+    if (typeof f.homeGoals === 'number' && typeof f.awayGoals === 'number') fixtureScoreById.set(f.id, [f.homeGoals, f.awayGoals]);
+  }
 
   HAS_UNCONFIRMED_TIMES = FIXTURES.some((f) => !f.timeConfirmed);
 

@@ -1,13 +1,15 @@
 /**
  * components/PromoBanner.tsx — הבאנר הפנימי של דובל טים, אותה מערכת כמו ב-FAN LIFE.
  *
- * באנר 320×50 שעולה מתחתית המסך 3 שניות אחרי הכניסה, נשאר 7 שניות ויורד.
+ * באנר 320×50 שיושב **בתוך** הדף, בסוף התוכן (`#promo-slot` ב-AppShell).
+ * ★ הוא ריחף מעל המסך וכיסה את כפתור המשחק — בנייד ובדסקטופ. מודעה אינה מכסה משחק.
  * מעבר, ריחוף או פוקוס מחזיקים אותו. אותם חוקים (`lib/promo/rules.ts`),
  * אותן תמונות, ואותן הגדרות: המסמך נקרא מלוח הבקרה של FAN LIFE
  * (`/api/promo/public`), ואם הוא לא זמין — מהזרע שבחבילה.
  * מעולם לא מעל דיאלוג, ומעולם לא יותר משלוש פעמים בביקור.
  */
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { capped, delayOf, eligible, isOwn, outbound, pageOf, pickBanner, showOf } from '../lib/promo/rules.ts';
 import { SEED_DOC } from '../lib/promo/seed.ts';
 import type { Banner, Page, PromoDoc, Seen } from '../lib/promo/types.ts';
@@ -112,14 +114,15 @@ export function PromoBanner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc]);
 
-  if (!shown) return null;
+  const slot = shown ? document.getElementById('promo-slot') : null;
+  if (!shown || !slot) return null;
   const dismiss = () => {
     const ss = read<Session>('session', SKEY, blank());
     ss.stop = true; ss.last = Date.now(); write('session', SKEY, ss);
     clear(); setUp(false);
     window.setTimeout(() => setShown(null), reduce() ? 0 : 460);
   };
-  return (
+  return createPortal(
     <aside className="promo" data-up={up || undefined} data-promo={shown.id} role="complementary" aria-label={t('shell.ad.aria')}
       onPointerEnter={() => { hold.current = true; }} onPointerLeave={() => { hold.current = false; }}
       onFocusCapture={() => { hold.current = true; }} onBlurCapture={() => { hold.current = false; }}>
@@ -132,6 +135,6 @@ export function PromoBanner() {
       </a>
       <button type="button" className="promo-x" onClick={dismiss} aria-label={t('shell.ad.close')}>×</button>
       <span className="promo-tag" aria-hidden="true">{t('shell.ad.tag')}</span>
-    </aside>
+    </aside>, slot,
   );
 }

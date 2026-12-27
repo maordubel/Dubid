@@ -453,15 +453,18 @@ export function hydrateLiveData(force = false): Promise<void> {
          ולוח משחקים מהקובץ, בלי שום סימן שמשהו לא בסדר. */
       const target = state.gameweek || GAMEWEEK.id;
       if (target) {
-        const fx = await supabase.rpc('fixtures', { p_gw_code: target });
+        /* ★ שלושתן תלויות רק בקוד המחזור — במקביל, הלוך-ושוב אחד במקום שלושה. */
+        const [fx, cap, fr] = await Promise.all([
+          supabase.rpc('fixtures', { p_gw_code: target }),
+          supabase.rpc('club_cap', { p_gw_code: target }),
+          supabase.rpc('gameweek_rules_for', { p_gw_code: target }),
+        ]);
         if (mine !== generation) return;
         if (!fx.error && fx.data) {
           changed = applyLiveFixtures(fx.data as LiveFixturePayload) || changed;
         }
         /* ★ מכסת המועדון נקבעת בשרת לפי המחזור. כשל/פונקציה חסרה → נשארים על 1
            (ההתנהגות הקיימת); לעולם לא מרחיבים מכסה בגלל שגיאת רשת. */
-        const cap = await supabase.rpc('club_cap', { p_gw_code: target });
-        if (mine !== generation) return;
         const n = Number(cap.data);
         if (!cap.error && Number.isInteger(n) && n >= 1 && n <= 3 && n !== state.clubCap) {
           state.clubCap = n;
@@ -471,8 +474,6 @@ export function hydrateLiveData(force = false): Promise<void> {
         /* ★ D02: החוקים המוקפאים של המחזור (db/58). כך הניקוד הזמני על המסך
            זהה לניקוד הרשמי, גם אם האדמין שינה איזון אחרי שהמחזור נפתח.
            אין תמונה / פונקציה חסרה → ה-overrides של היום, כמו קודם. */
-        const fr = await supabase.rpc('gameweek_rules_for', { p_gw_code: target });
-        if (mine !== generation) return;
         const frozen = !fr.error && fr.data && typeof fr.data === 'object' ? fr.data as { overrides?: unknown; hash?: unknown } : null;
         const nextRules = frozen && frozen.overrides && typeof frozen.overrides === 'object'
           ? frozen.overrides as Record<string, number> : state.globalRules;

@@ -1987,6 +1987,18 @@ export async function ingestDispatches(limit = 10): Promise<IngestDispatch[]> {
   return (data ?? []) as IngestDispatch[];
 }
 
+/** ★ db/72: מה אמר כל מקור על כל משחק שהסתיים. */
+export interface ResultVoteRow {
+  kickoff: string; home: string; away: string; checks: number;
+  hg: number | null; ag: number | null; votes: number; confirmed: boolean;
+  by_source: Record<string, string | null> | null;
+}
+export async function adminResultVotes(): Promise<ResultVoteRow[]> {
+  const { data, error } = await supabase.rpc('admin_result_votes');
+  if (error) throw new Error(errorCode(error));
+  return (data ?? []) as ResultVoteRow[];
+}
+
 /* =====================================================================
  *  עמדה ותיקון סגלים (db/29)
  * ===================================================================== */

@@ -141,3 +141,8 @@ on load (`src/lib/league.ts → takeIncomingLeague`) and kept in memory + sessio
 - `SELECT game.request_rescore('<code>');` — מבקש מ-dubid-ingest (`phase: 'rescore'`) להריץ את המנוע הרשמי. התוצאה ב-`game.rescore_log`. רק `lineup_scores` משתנה; סטטוס ופרסום לא.
 - `SELECT game.squad_sync_price_new(<runId>);` — מחיר/דרג לשחקנים חדשים לפי דירוג הספק (ממוצע משוקלל בדקות, ≥180 דקות) ממופה לאחוזון של אותה עמדה. בלי מספיק דקות — חציון. מחיר נעול (price_locked) לא נוגעים.
 - עמדות: לפי מה שאצלנו (החלטת בעלים) — דוח ההבדלים מהספק הוא מידע בלבד.
+
+## דעה שנייה על תוצאות (db/72, 27.12.2026)
+
+- «תוצאה שגויה» לא דורשת אדם: `game.witness_tick()` משווה שלושה מקורות כל רבע שעה ומתקן. בדיקה: `select * from shared.v_confirmed_results where not confirmed order by kickoff desc;`
+- משחק ישן מ-72 שעות שנתקע ב-`live`: הרצת `sweep` למחזור שלו, ואז `select game.request_rescore('<code>');`.

@@ -127,6 +127,23 @@ test('מחזור ישן נמצא בעמודים הקודמים, ועונה קו�
   assert.ok(!seen.some((u) => u.endsWith('p=2')), 'מחזור 5 נמצא בעמוד 1 — לא ממשיכים אחורה');
 });
 
+test('משחק חוזר ממחזור מוקדם לא עוצר את הדפדוף אל המחזור המבוקש', async () => {
+  const { createScores365 } = await import('../src/lib/ingest/scores365.ts');
+  const g = (id: number, round: number) => ({
+    id, roundNum: round, seasonNum: 9, statusGroup: 4,
+    homeCompetitor: { id: 1, name: 'א', score: 1 }, awayCompetitor: { id: 2, name: 'ב', score: 0 },
+    startTime: '2026-12-10T19:00:00+03:00',
+  });
+  const http = async (url: string) => {
+    if (url.includes('/games/results/')) return { games: [g(151, 15), g(152, 15), g(20, 2)], paging: { previousPage: '/web/games/?p=1' } };
+    if (url.includes('/games/fixtures/')) return { games: [g(160, 16)] };
+    if (url.endsWith('p=1')) return { games: [g(111, 11), g(101, 10)], paging: {} };
+    throw new Error('unexpected ' + url);
+  };
+  const r = await createScores365(http, { competitionId: 84 }).round(11);
+  assert.deepEqual(r.fixtures.map((f) => f.providerId), ['111']);
+});
+
 test('שער שנפסל ב-VAR אינו unknown_event ואינו נספר', () => {
   const fx: any = { providerId: 'x1' };
   const game = {

@@ -4,6 +4,15 @@
 
 מסמך הפעלה. נכתב אחרי `db/26_ingest.sql` ו-`db/27_cron.sql`.
 
+## מקורות ושחרור גרסה (27.12.2026 — קובע)
+
+- **365scores** — לוח, תוצאות וסטטיסטיקה. **LiveScore** ו-**FIFA** — דעה שנייה בלבד (`ecosystem/feed/second.ts`). תוצאה מתוקנת רק כששני מקורות מסכימים.
+- `dubid-witness` (7-59/15) → `game.witness_tick()`: רושם משחקים, אוסף הצבעות, מתקן, ומבקש ניקוד מחדש. תצוגה: `/admin` ← קליטה ← «אימות תוצאות».
+- ESPN, UEFA ו-Premier League **לא בשימוש**: התנאים שלהם אוסרים איסוף אוטומטי. 403 או בדיקת בוט = המקור חסום, לא עוקפים.
+- **שחרור `dubid-ingest`:** הפונקציה בסופאבייס היא שורה אחת שמייבאת את הקובץ מהריפו לפי commit:
+  `import 'https://raw.githubusercontent.com/maordubel/Dubid/<sha>/supabase/functions/dubid-ingest/index.ts';` (`verify_jwt=false`).
+  `npm run bundle:edge` → commit → push → פריסה עם ה-sha החדש. חזרה לאחור = ה-sha הקודם.
+
 ## מה רץ, בלי שאף אחד נוגע
 
 ```

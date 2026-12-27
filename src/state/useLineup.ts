@@ -139,6 +139,7 @@ export function useLineup(formation: string, rules: RuleSet, meta: {
   const [savedRev, setSavedRev] = useState(0);
   const [saveError, setSaveError] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
+  const touched = useRef(false);
 
   useEffect(() => {
     if (!loaded.current) return;
@@ -147,6 +148,9 @@ export function useLineup(formation: string, rules: RuleSet, meta: {
     setSaveError(false);
 
     if (timer.current) clearTimeout(timer.current);
+    /* ★ הרכב ריק שלא נבנה בו כלום אינו טיוטה: כל ביקור היה כותב שתי שורות ריקות למסד. */
+    if (!touched.current && !lineup.slots.some((s) => s.playerId)) return;
+    touched.current = true;
     timer.current = setTimeout(() => {
       setSaving(true);
       void pushDraft(meta.gameweekId, meta.mode, lineup).then((ok) => {
@@ -169,7 +173,7 @@ export function useLineup(formation: string, rules: RuleSet, meta: {
    */
   useEffect(() => {
     const flush = () => {
-      if (!loaded.current || document.visibilityState !== 'hidden') return;
+      if (!loaded.current || !touched.current || document.visibilityState !== 'hidden') return;
       if (timer.current) clearTimeout(timer.current);
       void pushDraft(meta.gameweekId, meta.mode, lineup);
     };

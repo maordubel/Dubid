@@ -212,6 +212,8 @@ export const DICT_LINEUP = {
   'round.live': { he: 'חי', en: 'Live', el: 'Live' },
   'round.ft': { he: 'הסתיים', en: 'FT', el: 'Τελικό' },
   'round.nextOpens': { he: 'נפתח אחרי תוצאות מחזור {c}', en: 'Opens after Round {c} results', el: 'Ανοίγει μετά τα αποτελέσματα της {c}' },
+  'round.opensIn': { he: 'נפתח בעוד {t}', en: 'Opens in {t}', el: 'Ανοίγει σε {t}' },
+  'round.opensAt': { he: 'פתיחה {when}', en: 'Opens {when}', el: 'Ανοίγει {when}' },
   'round.nextLocks': { he: 'נעילה {when}', en: 'Locks {when}', el: 'Κλείνει {when}' },
   'round.nextTba': { he: 'המחזור הבא טרם פורסם', en: 'Next round not announced yet', el: 'Η επόμενη αγωνιστική δεν έχει ανακοινωθεί' },
   'round.previewNote': { he: 'תצוגה מקדימה — בונים אחרי שייפתח', en: 'Preview only — you can build once it opens', el: 'Προεπισκόπηση — φτιάχνεις όταν ανοίξει' },
