@@ -211,6 +211,37 @@ BEGIN
 END $$;
 \echo '  ✓ 6  מתג כיבוי'
 
+-- =====================================================================
+-- 7 — שחקן שמקור הנתונים לא מכיר אינו נבחר (db/75): הוא עצר את en-17 ליממה
+-- =====================================================================
+BEGIN;
+DO $$
+DECLARE v_gw UUID; v_season UUID; v_league UUID; n INT; bad INT; r RECORD;
+BEGIN
+  SELECT id, season_id, league_id INTO v_gw, v_season, v_league FROM game.gameweeks WHERE code = 'gw-2';
+  DELETE FROM game.user_lineups WHERE gameweek_id = v_gw
+     AND user_id IN (SELECT user_id FROM game.house_players);
+  -- שלושה מכל ארבעה בכל קבוצה ועמדה מקושרים
+  DELETE FROM core.external_refs WHERE provider = 'scores365' AND entity_type = 'player';
+  INSERT INTO core.external_refs (provider, entity_type, external_id, entity_id)
+  SELECT 'scores365', 'player', 'test-' || player_id, player_id FROM (
+    SELECT player_id, row_number() OVER (PARTITION BY team_id, position ORDER BY md5(player_id::TEXT)) rn
+      FROM core.squads WHERE season_id = v_season AND valid_to IS NULL AND status = 'active') x
+   WHERE rn % 4 <> 0 ON CONFLICT DO NOTHING;
+  FOR r IN SELECT user_id FROM game.house_players WHERE league_id = v_league AND plays_full LOOP
+    PERFORM game.house_submit(r.user_id, v_gw, 'full');
+  END LOOP;
+  SELECT count(*), count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM core.external_refs x
+           WHERE x.provider = 'scores365' AND x.entity_type = 'player' AND x.entity_id = s.player_id))
+    INTO n, bad
+    FROM game.user_lineup_slots s JOIN game.user_lineups l ON l.id = s.lineup_id
+   WHERE l.gameweek_id = v_gw AND l.user_id IN (SELECT user_id FROM game.house_players);
+  IF n < 100 THEN RAISE EXCEPTION 'FAIL 7: רק % בחירות', n; END IF;
+  IF bad > 0 THEN RAISE EXCEPTION 'FAIL 7: % מתוך % בחירות של שחקן לא מוכר', bad, n; END IF;
+END $$;
+ROLLBACK;
+\echo '  ✓ 7  נבחרים רק שחקנים שמקור הנתונים מכיר'
+
 DELETE FROM game.house_schedule hs USING game.gameweeks g WHERE g.id = hs.gameweek_id AND g.code = 'gw-2';
 DELETE FROM game.user_lineups ul USING game.gameweeks g
  WHERE g.id = ul.gameweek_id AND g.code = 'gw-2'
