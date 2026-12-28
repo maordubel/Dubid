@@ -17,7 +17,8 @@ BEGIN
   PERFORM game.announce_scan();
   SELECT count(*) INTO n FROM game.announce_outbox WHERE gw_code='gw-2' AND kind='opened';
   IF n <> 1 THEN RAISE EXCEPTION 'opened expected 1, got %', n; END IF;
-  IF EXISTS (SELECT 1 FROM game.announce_outbox WHERE kind IN ('reminder','locked','published')) THEN
+  /* only this round: from Monday 09:00 the round 14_ingest leaves behind has opened and finished too */
+  IF EXISTS (SELECT 1 FROM game.announce_outbox WHERE gw_code='gw-2' AND kind IN ('reminder','locked','published')) THEN
     RAISE EXCEPTION 'too early: reminder/locked/published must not exist yet'; END IF;
 
   /* 2 · הרצה חוזרת לא מכפילה */
@@ -70,9 +71,9 @@ BEGIN
   PERFORM game.announce_mark(r.id, 'sent');
   IF (SELECT state FROM game.announce_outbox WHERE id = r.id) <> 'sent' THEN RAISE EXCEPTION 'mark failed'; END IF;
   UPDATE game.announce_outbox SET state='sending', lease_until = now() - INTERVAL '1 minute'
-   WHERE kind='opened';
+   WHERE kind='opened' AND gw_code='gw-2';
   PERFORM game.announce_claim(10);
-  IF (SELECT state FROM game.announce_outbox WHERE kind='opened') <> 'unknown' THEN
+  IF (SELECT state FROM game.announce_outbox WHERE kind='opened' AND gw_code='gw-2') <> 'unknown' THEN
     RAISE EXCEPTION 'expired lease must become unknown'; END IF;
 
   /* 9 · אין גישה לאנונימי */
