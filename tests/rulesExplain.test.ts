@@ -13,92 +13,65 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { IL_PREMIER, type RuleSet } from '../src/lib/scoring/rules.ts';
-import {
-  scoringRows, captainRows, differentialRows, tiebreakSteps,
-} from '../src/lib/rulesExplain.ts';
+import { DUBID_5X5, IL_PREMIER } from '../src/lib/scoring/rules.ts';
+import { exampleScore, ruleBlocks, tiebreakSteps } from '../src/lib/rulesExplain.ts';
 import { applyOverrides } from '../src/lib/ruleOverrides.ts';
+import { GROUP_ORDER, groupLabel } from '../src/lib/scoring/labels.ts';
+import { rankEntries } from '../src/lib/scoring/ranking.ts';
 
-const labels = (rows: Array<{ label: string }>) => rows.map((r) => r.label);
+const rowsOf = (rules: typeof IL_PREMIER, key: string) => ruleBlocks(rules).find((b) => b.key === key)?.rows ?? [];
 const find = (rows: Array<{ label: string; value: string; note?: string }>, needle: string) =>
   rows.find((r) => r.label.includes(needle));
 
-test('טבלת הניקוד נגזרת מהחוקים ולא מרשימה קבועה', () => {
-  const rows = scoringRows(IL_PREMIER);
-  assert.equal(find(rows, 'בישול')?.value, '3');
-  assert.equal(find(rows, 'כרטיס צהוב')?.value, '-1');
-  assert.equal(find(rows, 'כרטיס אדום')?.value, '-3');
+test('ארבעה חלקים, באותו סדר ובאותם שמות כמו בפירוט הניקוד', () => {
+  const blocks = ruleBlocks(IL_PREMIER);
+  assert.deepEqual(blocks.map((b) => b.key), [...GROUP_ORDER]);
+  for (const b of blocks) assert.ok(b.title.startsWith(groupLabel(b.key)), b.key);
+  assert.ok(blocks.every((b) => b.lead.length > 0));
 });
 
-test('שערים מקובצים לפי ערך — שוער ומגן באותה שורה', () => {
-  const rows = scoringRows(IL_PREMIER);
-  const goals = labels(rows).filter((l) => l.startsWith('שער — '));
-  assert.deepEqual(goals, ['שער — שוער / מגן', 'שער — קשר', 'שער — חלוץ']);
+test('המספרים נגזרים מהחוקים, ושינוי של האדמין משנה את המסך', () => {
+  assert.equal(find(rowsOf(IL_PREMIER, 'player'), 'בישול')?.value, '+3');
+  assert.equal(find(rowsOf(IL_PREMIER, 'player'), 'כרטיס צהוב')?.value, '-1');
+  assert.equal(find(rowsOf(IL_PREMIER, 'club'), 'ניצחון')?.value, '+3');
+  const changed = applyOverrides(IL_PREMIER, { assist: 4, 'goal.GK': 6, 'result.W': 2 });
+  assert.equal(find(rowsOf(changed, 'player'), 'בישול')?.value, '+4');
+  assert.equal(find(rowsOf(changed, 'player'), 'שער — שוער / מגן')?.value, '+6', 'ערך זהה = שורה אחת');
+  assert.equal(find(rowsOf(changed, 'club'), 'ניצחון')?.value, '+2');
 });
 
-test('שינוי של האדמין משנה את המסך — זו כל הנקודה', () => {
-  const changed = applyOverrides(IL_PREMIER, { assist: 4, 'goal.FWD': 7 });
-  const rows = scoringRows(changed);
-  assert.equal(find(rows, 'בישול')?.value, '4');
-  /* חלוץ עלה ל-7 ולכן הוא כבר לא בקבוצה של 4 — והשורה נפרדת. */
-  assert.equal(find(rows, 'שער — חלוץ')?.value, '7');
+test('חוק מכובה לא מוצג', () => {
+  const off = applyOverrides(IL_PREMIER, {
+    savesPoints: 0, star: 0, 'defensiveWall.points': 0, 'lineupBonus.points': 0,
+    'result.W': 0, 'result.D': 0,
+  });
+  const labels = rowsOf(off, 'player').map((r) => r.label).join('|');
+  assert.ok(!/הצלות|כוכב|קיר/.test(labels), labels);
+  assert.deepEqual(ruleBlocks(off).map((b) => b.key), ['player', 'captain']);
+  assert.ok(!/— חלוץ/.test(rowsOf(IL_PREMIER, 'player').map((r) => r.label).filter((l) => l.startsWith('שער נקי')).join()),
+    'שער נקי לחלוץ שווה 0 ולכן אינו שורה');
 });
 
-test('חוק מכובה לא מוצג כפעיל', () => {
-  /* `savesPoints` ו-`minutesPlayed` מכוונים ל-0 בברירת המחדל.
-     הצגתם הייתה מבטיחה נקודות שלא קיימות. */
-  const rows = labels(scoringRows(IL_PREMIER));
-  assert.ok(!rows.includes('הצלות'));
-  assert.ok(!rows.includes('הופעה במשחק'));
-
-  const on = applyOverrides(IL_PREMIER, { savesPoints: 1 });
-  assert.ok(labels(scoringRows(on)).includes('הצלות'));
+test('הקפטן והבונוס אומרים את המספר של המצב', () => {
+  const cap = ruleBlocks(applyOverrides(IL_PREMIER, { 'captain.multiplier': 3 })).find((b) => b.key === 'captain')!;
+  assert.match(cap.title, /×3/); assert.match(cap.lead, /פי 3/);
+  assert.match(rowsOf(IL_PREMIER, 'bonus')[0].label, /^3 /);
+  assert.match(rowsOf(DUBID_5X5, 'bonus')[0].label, /^2 /);
 });
 
-test('שער עצמי מופיע — המנוע קורא אותו והמסך התעלם', () => {
-  assert.equal(find(scoringRows(IL_PREMIER), 'שער עצמי')?.value, '-2');
+test('הדוגמה במסך היא תוצאה של המנוע: (2+5+3)×2 = 20', () => {
+  const ex = exampleScore(IL_PREMIER);
+  assert.equal(ex.total, 20);
+  assert.equal(ex.lines.reduce((a, l) => a + l.points, 0), ex.total);
+  assert.equal(exampleScore(applyOverrides(IL_PREMIER, { 'captain.multiplier': 3 })).total, 30);
 });
 
-test('בונוס התוצאה מצהיר שגם מי שלא שיחק מקבל אותו', () => {
-  assert.equal(IL_PREMIER.resultBonus.requireMinutes, 0);
-  const note = find(scoringRows(IL_PREMIER), 'ניצחון')?.note ?? '';
-  assert.match(note, /גם אם לא שיחק/);
-});
-
-test('בונוס תוצאה עם דרישת דקות אומר את המספר', () => {
-  const strict: RuleSet = {
-    ...IL_PREMIER,
-    resultBonus: { ...IL_PREMIER.resultBonus, requireMinutes: 45 },
-  };
-  assert.match(find(scoringRows(strict), 'ניצחון')?.note ?? '', /45/);
-});
-
-test('מכפיל הקפטן מגיע מהחוקים', () => {
-  assert.equal(captainRows(IL_PREMIER)[0].label, '×3');
-  const doubled = applyOverrides(IL_PREMIER, { 'captain.multiplier': 2 });
-  assert.equal(captainRows(doubled)[0].label, '×2');
-  assert.match(captainRows(doubled)[0].note ?? '', /פי 2/);
-});
-
-test('שוברי שוויון: שלב מת לא נספר', () => {
-  /* "שאר התרומה המאומתת" בנוי מהצלות/פנדלים/דקות — כולם 0,
-     ולכן השלב לעולם לא יכול להכריע. המסך הבטיח שמונה. */
-  const steps = tiebreakSteps(IL_PREMIER);
-  assert.equal(steps.length, 7);
-  assert.ok(!steps.includes('שאר התרומה המאומתת'));
+test('שוברי השוויון במסך הם מספר השלבים שבמנוע', () => {
+  const steps = tiebreakSteps();
+  const [r] = rankEntries([{ entry: 1, submittedAt: '2026-08-01T09:00:00Z', score: {
+    lineupId: 'a', gameweekId: 'g', rulesetVersion: 2, players: [], bonusLines: [],
+    personalPoints: 0, resultPoints: 0, captainPoints: 0, virtualPoints: 0, totalPoints: 0 } }]);
+  assert.equal(steps.length, Object.keys(r.vector).length);
   assert.equal(steps[0], 'ניקוד כולל');
   assert.equal(steps.at(-1), 'זמן ההגשה הרשמי — מי שהגיש קודם');
-
-  const withSaves = applyOverrides(IL_PREMIER, { savesPoints: 1 });
-  assert.equal(tiebreakSteps(withSaves).length, 8);
-});
-
-test('בחירה נדירה: התנאי הוא נקודות, לא הופעה', () => {
-  const rows = differentialRows();
-  const cond = find(rows, 'תנאי')?.note ?? '';
-  assert.match(cond, /נקודות ומעלה/);
-  assert.ok(!/הופיע/.test(cond));
-  /* המדרגות והתקרה — שני הפרטים שקובעים אם כדאי להמר. */
-  assert.ok(labels(rows).some((l) => /מהמשתתפים בחרו/.test(l)));
-  assert.ok(find(rows, 'תקרה'));
 });

@@ -92,20 +92,6 @@ export function GameweekStory({
         {story.worstPick && (
           <PickRow title={t('story.worstPick')} pick={story.worstPick} playerName={playerName} tone="bad" />
         )}
-        {story.differentialPoints > 0 && (
-          <div className="flex items-center justify-between gap-3 rounded-2xl border
-                          border-tekhelet/30 bg-tekhelet/10 px-4 py-3">
-            <div>
-              <div className="text-[11px] font-black uppercase tracking-wide text-tekhelet">
-                {t('story.rare')}
-              </div>
-              <div className="text-sm text-chalk">{t('story.rareText')}</div>
-            </div>
-            <div className="num text-xl font-black text-tekhelet" dir="ltr">
-              +{story.differentialPoints}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* ---------- פעולה ראשית אחת ---------- */}

@@ -102,7 +102,7 @@ END $$;
 -- 3 — ★ כיסוי חלקי חוזר לתור
 -- =====================================================================
 DO $$
-DECLARE v_gw UUID; v_match UUID; v_other UUID; v_player UUID; v_team UUID;
+DECLARE v_gw UUID; v_other UUID;
 BEGIN
   SELECT id INTO v_gw FROM game.gameweeks WHERE code = 'gw-2';
   UPDATE game.gameweeks SET status = 'live', lock_at = now() - INTERVAL '2 days'
@@ -113,26 +113,35 @@ BEGIN
    WHERE gameweek_id = v_gw;
 
   /* שורת נתונים לכל משחק חוץ מאחד */
-  FOR v_match, v_team IN
-    SELECT id, home_team_id FROM core.weekly_matches WHERE gameweek_id = v_gw ORDER BY id
-  LOOP
-    SELECT player_id INTO v_player FROM core.squads
-     WHERE team_id = v_team AND valid_to IS NULL LIMIT 1;  -- הקבוצה כבר שייכת למחזור, לכן לליגה הנכונה
-    IF v_other IS NULL THEN v_other := v_match; CONTINUE; END IF;
-    INSERT INTO core.player_match_stats (match_id, player_id, team_id, minutes)
-    VALUES (v_match, v_player, v_team, 90) ON CONFLICT DO NOTHING;
-  END LOOP;
+  SELECT id INTO v_other FROM core.weekly_matches WHERE gameweek_id = v_gw ORDER BY id LIMIT 1;
+  INSERT INTO core.player_match_stats (match_id, player_id, team_id, minutes)
+  SELECT m.id, q.player_id, q.team_id, 90
+    FROM core.weekly_matches m
+    CROSS JOIN LATERAL (VALUES (m.home_team_id), (m.away_team_id)) t(team_id)
+    CROSS JOIN LATERAL (SELECT s.player_id, s.team_id FROM core.squads s
+                         WHERE s.team_id = t.team_id AND s.valid_to IS NULL ORDER BY s.player_id LIMIT 11) q
+   WHERE m.gameweek_id = v_gw AND m.id <> v_other
+  ON CONFLICT (match_id, player_id) DO UPDATE SET minutes = 90;
 
   IF NOT EXISTS (SELECT 1 FROM game.gameweek_needs_backfill() WHERE code = 'gw-2') THEN
     RAISE EXCEPTION 'FAIL 3: מחזור עם משחק שנגמר בלי נתונים לא חזר לתור';
   END IF;
 
   /* משלימים את המשחק החסר — יוצא מהתור */
-  SELECT home_team_id INTO v_team FROM core.weekly_matches WHERE id = v_other;
-  SELECT player_id INTO v_player FROM core.squads
-   WHERE team_id = v_team AND valid_to IS NULL LIMIT 1;
+  /* ★ db/76: דף שנעצר במחצית אינו דף — הוא נשאר בתור */
   INSERT INTO core.player_match_stats (match_id, player_id, team_id, minutes)
-  VALUES (v_other, v_player, v_team, 90) ON CONFLICT DO NOTHING;
+  SELECT m.id, q.player_id, q.team_id, 90
+    FROM core.weekly_matches m
+    CROSS JOIN LATERAL (VALUES (m.home_team_id), (m.away_team_id)) t(team_id)
+    CROSS JOIN LATERAL (SELECT s.player_id, s.team_id FROM core.squads s
+                         WHERE s.team_id = t.team_id AND s.valid_to IS NULL ORDER BY s.player_id LIMIT 11) q
+   WHERE m.id = v_other
+  ON CONFLICT (match_id, player_id) DO UPDATE SET minutes = 90;
+  UPDATE core.player_match_stats SET minutes = 45 WHERE match_id = v_other;
+  IF NOT EXISTS (SELECT 1 FROM game.gameweek_needs_backfill() WHERE code = 'gw-2') THEN
+    RAISE EXCEPTION 'FAIL 3a: דף של 45 דקות נחשב למשחק שלם';
+  END IF;
+  UPDATE core.player_match_stats SET minutes = 90 WHERE match_id = v_other;
 
   IF EXISTS (SELECT 1 FROM game.gameweek_needs_backfill() WHERE code = 'gw-2') THEN
     RAISE EXCEPTION 'FAIL 3b: מחזור שהושלם נשאר בתור';

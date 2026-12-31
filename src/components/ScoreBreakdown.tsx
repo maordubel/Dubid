@@ -137,9 +137,6 @@ export function ScoreBreakdown({
                     <li key={i} className="flex items-baseline justify-between gap-2 text-[11px]">
                       <span className="text-chalk-dim">
                         {lineText(l.reason, l.count, l.meta)}
-                        {l.reason === 'differential' && l.meta
-                          ? ` · ${t('score.onlyPct', { pct: (l.meta as { selectionPct: number }).selectionPct })}`
-                          : ''}
                       </span>
                       <Signed value={l.points} muted />
                     </li>
@@ -149,11 +146,11 @@ export function ScoreBreakdown({
             ))}
           {score.bonusLines.length > 0 && (
             <li className="px-4 py-3">
-              <div className="mb-1.5 text-sm font-bold text-chalk">{t('score.lineupBonus')}</div>
+              <div className="mb-1.5 text-sm font-bold text-chalk">{groupLabel('bonus')}</div>
               <ul className="space-y-0.5">
                 {score.bonusLines.map((l, i) => (
                   <li key={i} className="flex items-baseline justify-between gap-2 text-[11px]">
-                    <span className="text-chalk-dim">{lineText(l.reason, l.count)}</span>
+                    <span className="text-chalk-dim">{lineText(l.reason, l.count, l.meta)}</span>
                     <Signed value={l.points} muted />
                   </li>
                 ))}

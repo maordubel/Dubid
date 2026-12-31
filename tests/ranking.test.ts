@@ -1,23 +1,19 @@
 /**
- * tests/ranking.test.ts — שוברי שוויון, דיפרנציאל, ושיגור רב-מצבי.
+ * tests/ranking.test.ts — שוברי שוויון ושיגור רב-מצבי.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  DEFAULT_DIFFERENTIAL, applyDifferential, compareForRank,
-  rankEntries, selectionRates, tieBreakVector,
+  compareForRank, rankEntries, tieBreakVector,
 } from '../src/lib/scoring/ranking.ts';
-import { Reason, type LineupScore, type PlayerScore } from '../src/lib/scoring/types.ts';
+import { type LineupScore } from '../src/lib/scoring/types.ts';
 import { EventKind } from '../src/lib/events/types.ts';
 import { appendMany, createLog } from '../src/lib/events/log.ts';
 import { broadcast, MODES } from '../src/lib/events/bus.ts';
 import type { RosterEntry } from '../src/lib/events/project.ts';
 
 /* ---------- עוזרים ---------- */
-function player(id: string, subtotal: number, lines: PlayerScore['lines'] = []): PlayerScore {
-  return { playerId: id, teamId: 'T1', position: 'MID', isCaptain: false, lines, subtotal };
-}
 function score(over: Partial<LineupScore> = {}): LineupScore {
   return {
     lineupId: 'L', gameweekId: 'GW1', rulesetVersion: 1,
@@ -85,55 +81,6 @@ test('חותמת הגשה לא תקינה נדחקת לסוף ולא מזכה ב
   const good = tieBreakVector(score({ totalPoints: 30 }), '2026-08-01T09:00:00Z');
   const bad = tieBreakVector(score({ totalPoints: 30 }), 'not-a-date');
   assert.ok(compareForRank(good, bad) < 0);
-});
-
-/* =================== דיפרנציאל =================== */
-
-test('אחוזי בחירה מחושבים נכון', () => {
-  const rates = selectionRates([
-    { playerIds: ['P1', 'P2'] },
-    { playerIds: ['P1', 'P3'] },
-    { playerIds: ['P1', 'P4'] },
-    { playerIds: ['P5', 'P6'] },
-  ]);
-  assert.equal(rates.get('P1'), 75);
-  assert.equal(rates.get('P2'), 25);
-});
-
-test('דיפרנציאל דורש ביצוע — נדירות לבדה לא מספיקה', () => {
-  const rates = new Map([['P1', 2]]);          // נדיר מאוד
-  const s = score({ players: [player('P1', 1)], totalPoints: 1 }); // אבל לא הופיע
-  const out = applyDifferential(s, rates, 100);
-  assert.equal(out.differentialPoints ?? 0, 0);
-  assert.equal(out.totalPoints, 1);
-});
-
-test('בחירה נדירה שהצליחה מקבלת בונוס עם הסבר', () => {
-  const rates = new Map([['P1', 4]]);
-  const s = score({ players: [player('P1', 14)], totalPoints: 14 });
-  const out = applyDifferential(s, rates, 100);
-  assert.equal(out.differentialPoints, 3);
-  assert.equal(out.totalPoints, 17);
-  const line = out.players[0].lines.find((l) => l.reason === Reason.Differential)!;
-  assert.equal(line.points, 3);
-  assert.equal(line.meta!.selectionPct, 4, 'ה-UI יכול להציג "רק 4% בחרו בו"');
-});
-
-test('הבונוס חסום בתקרה להרכב', () => {
-  const rates = new Map(['P1', 'P2', 'P3'].map((id) => [id, 1] as const));
-  const s = score({
-    players: [player('P1', 20), player('P2', 18), player('P3', 16)],
-    totalPoints: 54,
-  });
-  const out = applyDifferential(s, rates, 100, { ...DEFAULT_DIFFERENTIAL, maxPerLineup: 4 });
-  assert.equal(out.differentialPoints, 4, 'לא יותר מהתקרה');
-});
-
-test('מעט מדי משתתפים — הדיפרנציאל כבוי לגמרי', () => {
-  const rates = new Map([['P1', 4]]);
-  const s = score({ players: [player('P1', 14)], totalPoints: 14 });
-  const out = applyDifferential(s, rates, 5);
-  assert.equal(out.differentialPoints ?? 0, 0, '5 משתתפים = אחוזים חסרי משמעות');
 });
 
 /* =================== שיגור לשני מצבי משחק =================== */

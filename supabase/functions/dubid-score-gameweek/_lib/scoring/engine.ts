@@ -14,11 +14,11 @@
  * זה מה שמאפשר להריץ אותו גם בדפדפן (תצוגה חיה) וגם ב-Edge Function
  * (החישוב הרשמי) בלי סיכון לפער בין המספרים.
  *
- * ארבעת רכיבי הניקוד:
- *   1. ציון אישי       — פעולות השחקן, משוקללות לפי עמדה
- *   2. בונוס תוצאה     — ניצחון הקבוצה האמיתית +4 / תיקו +1
- *   3. שער וירטואלי    — כל 2 שערים של קבוצות ההרכב = +5
- *   4. הקפטן הדובידי   — ×3, חסינות כרטיסים, והעברה לסגן
+ * ארבעת חלקי הניקוד (docs/SCORING.md):
+ *   1. השחקן       — דקות, שערים, בישולים, הגנה, כוכב המשחק, כרטיסים
+ *   2. הקבוצה שלו  — ניצחון 3 / תיקו 1, אם הוא שיחק
+ *   3. הקפטן       — כל הנקודות שלו ×2, או של הסגן אם הקפטן לא שיחק
+ *   4. בונוס DUBID — מספיק שחקנים שונים שהבקיעו או בישלו
  */
 import {
   Reason,
@@ -29,11 +29,11 @@ import {
   type PlayerScore,
   type ScoreLine,
   type TeamOutcome,
+  round2,
 } from './types.ts';
 import { IL_PREMIER, type RuleSet } from './rules.ts';
 import { assertValidLineup, starters } from './validate.ts';
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
 const sum = (lines: ScoreLine[]) => lines.reduce((a, l) => a + l.points, 0);
 
 export interface ScoreOptions {
@@ -63,20 +63,17 @@ export function scoreLineup(
     scorePlayer(slot, perf.get(slot.playerId), out.get(slot.teamId), rules),
   );
 
-  // --- 4. הקפטן הדובידי (משנה את השחקן הרלוונטי במקום) ---
-  applyDubidCaptain(xi, players, perf, out, rules);
+  // --- 3. הקפטן הדובידי (משנה את השחקן הרלוונטי במקום) ---
+  applyDubidCaptain(xi, players, perf, rules);
 
-  // --- 3. שערי הרכב וירטואליים ---
-  const bonusLines = virtualGoals(xi, out, rules);
+  // --- 4. בונוס DUBID ---
+  const bonusLines = lineupBonus(xi, perf, rules);
 
   const allPlayerLines = players.flatMap((p) => p.lines);
   const byReason = (...codes: string[]) =>
     round2(sum(allPlayerLines.filter((l) => codes.includes(l.reason))));
 
-  const captainPoints = byReason(
-    Reason.CaptainMultiplier,
-    Reason.CaptainImmunity,
-  );
+  const captainPoints = byReason(Reason.CaptainMultiplier);
   const resultPoints = byReason(Reason.ResultBonus);
   const personalPoints = round2(
     sum(
@@ -84,7 +81,6 @@ export function scoreLineup(
         (l) =>
           l.reason !== Reason.ResultBonus &&
           l.reason !== Reason.CaptainMultiplier &&
-          l.reason !== Reason.CaptainImmunity &&
           l.reason !== Reason.CaptainTransferred,
       ),
     ),
@@ -138,6 +134,28 @@ function scorePlayer(
     if (perf.cleanSheet && perf.minutes >= p.cleanSheetMinMinutes) {
       add(Reason.CleanSheet, p.cleanSheet[pos]);
     }
+    /* ── קיר הגנתי וכוכב המשחק ── */
+    const wall = p.defensiveWall;
+    const need = wall.threshold[pos];
+    if (need > 0) {
+      const n = defensiveActions(perf, pos);
+      if (n >= need) add(Reason.DefensiveWall, wall.points, n, { threshold: need });
+    }
+    if (perf.actions?.star) add(Reason.Star, p.star * perf.actions.star);
+
+    /* ── פעולות מדודות ──────────────────────────────────────
+       ★ שורה נפרדת לכל סטטיסטיקה, ולא סכום אחד. הבריף דורש
+         שהמשתמש יבין **למה** — "3 נקודות" אינו הסבר, "6 חטיפות ·
+         1.5" כן. זו גם הסיבה ש-`count` נשמר: המסך מציג כמות
+         ומחיר ליחידה, לא רק תוצאה. */
+    if (perf.actions) {
+      for (const [stat, points] of Object.entries(p.actions)) {
+        if (!points) continue;
+        const count = perf.actions[stat] ?? 0;
+        if (count > 0) add(Reason.Action, points * count, count, { stat, per: points });
+      }
+    }
+
     if (perf.goalsConceded >= p.goalsConcededPer) {
       add(
         Reason.GoalsConceded,
@@ -181,15 +199,21 @@ function scorePlayer(
   };
 }
 
+/** מגן: חטיפות, יירוטים, הרחקות, חסימות. קשר וחלוץ: גם חילוצי כדור. */
+export function defensiveActions(perf: PlayerPerformance, pos: LineupSlot['position']): number {
+  const a = perf.actions ?? {};
+  const n = (a.tacklesWon ?? 0) + (a.interceptions ?? 0) + (a.clearances ?? 0) + (a.blocks ?? 0);
+  return pos === 'MID' || pos === 'FWD' ? n + (a.recoveries ?? 0) : n;
+}
+
 /* =================================================================== */
-/* 4 · ★ הקפטן הדובידי                                                  */
+/* 3 · ★ הקפטן הדובידי                                                  */
 /* =================================================================== */
 
 function applyDubidCaptain(
   xi: LineupSlot[],
   players: PlayerScore[],
   perf: Map<string, PlayerPerformance>,
-  outcomes: Map<string, TeamOutcome>,
   rules: RuleSet,
 ): void {
   const c = rules.captain;
@@ -225,109 +249,38 @@ function applyDubidCaptain(
     target.isCaptain = true;
   }
 
-  // -- שלב ב׳: חסינות כרטיסים ---------------------------------------
-  const result = outcomes.get(target.teamId)?.result;
-  const minutes = perf.get(target.playerId)?.minutes ?? 0;
-  const immunityEarned =
-    minutes >= c.immunity.minMinutes &&
-    (result === undefined || c.immunity.requireResultIn.includes(result));
-
-  if (immunityEarned) {
-    const forgiven: string[] = [];
-    if (c.immunity.yellowCards) forgiven.push(Reason.Yellow);
-    if (c.immunity.redCards) forgiven.push(Reason.Red);
-
-    const penalty = sum(target.lines.filter((l) => forgiven.includes(l.reason)));
-    if (penalty < 0) {
-      // הקו המקורי נשאר בפירוט (המשתמש רוצה לראות שהיה כרטיס),
-      // והזיכוי מופיע לידו כשורה נפרדת. שקיפות > קיצור.
-      target.lines.push({
-        reason: Reason.CaptainImmunity,
-        points: round2(-penalty),
-        playerId: target.playerId,
-        meta: { forgiven, minutes, result },
-      });
-    }
-  }
-
-  // -- שלב ג׳: המכפיל -----------------------------------------------
-  const multiplied = target.lines.filter((l) =>
-    c.appliesTo === 'personalAndResult'
-      ? l.reason !== Reason.CaptainMultiplier && l.reason !== Reason.CaptainTransferred
-      : l.reason !== Reason.ResultBonus &&
-        l.reason !== Reason.CaptainMultiplier &&
-        l.reason !== Reason.CaptainTransferred,
-  );
-  const base = round2(sum(multiplied));
-
-  if (base > 0 || (c.applyToNegative && base !== 0)) {
-    const extra = round2(base * (c.multiplier - 1));
-    if (extra !== 0) {
-      target.lines.push({
-        reason: Reason.CaptainMultiplier,
-        points: extra,
-        playerId: target.playerId,
-        meta: { multiplier: c.multiplier, base, appliesTo: c.appliesTo },
-      });
-    }
+  // -- שלב ב׳: המכפיל — על הכול, חיובי ושלילי ---------------------
+  const base = round2(sum(target.lines));
+  const extra = round2(base * (c.multiplier - 1));
+  if (extra !== 0) {
+    target.lines.push({
+      reason: Reason.CaptainMultiplier,
+      points: extra,
+      playerId: target.playerId,
+      meta: { multiplier: c.multiplier, base },
+    });
   }
 
   target.subtotal = round2(sum(target.lines));
 }
 
 /* =================================================================== */
-/* 3 · שערי הרכב וירטואליים                                             */
+/* 4 · בונוס DUBID                                                      */
 /* =================================================================== */
 
-function virtualGoals(
+function lineupBonus(
   xi: LineupSlot[],
-  outcomes: Map<string, TeamOutcome>,
+  perf: Map<string, PlayerPerformance>,
   rules: RuleSet,
 ): ScoreLine[] {
-  const v = rules.virtualGoal;
-  if (v.goalsPerVirtual <= 0) return [];
-
-  // קבוצות ייחודיות: גם אם ליגה עתידית תאפשר 2 מאותה קבוצה,
-  // השערים שלה לא ייספרו פעמיים.
-  const teamGoals = new Map<string, number>();
-  for (const slot of xi) {
-    const o = outcomes.get(slot.teamId);
-    if (o) teamGoals.set(slot.teamId, o.goalsFor);
-  }
-  if (teamGoals.size === 0) return [];
-
-  if (v.aggregation === 'perTeam') {
-    const lines: ScoreLine[] = [];
-    for (const [teamId, goals] of [...teamGoals].sort()) {
-      const count = Math.floor(goals / v.goalsPerVirtual);
-      if (count > 0) {
-        lines.push({
-          reason: Reason.VirtualGoal,
-          points: round2(v.points * count),
-          count,
-          teamId,
-          meta: { teamGoals: goals },
-        });
-      }
-    }
-    return lines;
-  }
-
-  const total = [...teamGoals.values()].reduce((a, b) => a + b, 0);
-  const count = Math.floor(total / v.goalsPerVirtual);
-  if (count === 0) return [];
-  return [
-    {
-      reason: Reason.VirtualGoal,
-      points: round2(v.points * count),
-      count,
-      meta: {
-        teamGoalsTotal: total,
-        remainder: total % v.goalsPerVirtual,
-        perTeam: Object.fromEntries(teamGoals),
-      },
-    },
-  ];
+  const b = rules.lineupBonus;
+  if (b.contributors <= 0 || b.points === 0) return [];
+  const n = xi.filter((s) => {
+    const p = perf.get(s.playerId);
+    return !!p && p.played && (p.goals > 0 || p.assists > 0);
+  }).length;
+  if (n < b.contributors) return [];
+  return [{ reason: Reason.LineupBonus, points: b.points, count: n, meta: { needed: b.contributors } }];
 }
 
 /* =================================================================== */
@@ -407,6 +360,19 @@ export function buildInputs(
     cur.goalsConceded += r.goals_conceded ?? 0;
     cur.played = cur.minutes > 0;
     cur.cleanSheet = cur.goalsConceded === 0 && cur.minutes > 0;
+
+    /* ★ מונים מדודים — נצברים על פני משחקים, בדיוק כמו שערים.
+       שחקן ששיחק פעמיים במחזור (נדיר, קורה בדחיות) חייב לקבל
+       את הסכום ולא את המשחק האחרון. */
+    if (r.actions && typeof r.actions === 'object') {
+      const acts: Record<string, number> = { ...(cur.actions ?? {}) };
+      for (const [k, v] of Object.entries(r.actions as Record<string, unknown>)) {
+        const n = typeof v === 'number' ? v : Number(v);
+        if (Number.isFinite(n) && n > 0) acts[k] = (acts[k] ?? 0) + n;
+      }
+      cur.actions = acts;
+    }
+
     acc.set(r.player_id, cur);
   }
 

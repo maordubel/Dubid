@@ -58,8 +58,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { scoreLineup, buildInputs, toBreakdown } from '../../../../src/lib/scoring/engine.ts';
 // ★ אותה היררכיית דירוג בדיוק שרצה בקליינט. הברִיף דורש שהיא תהיה
 //   זהה בשני הצדדים — ולכן היא מיובאת, לא ממומשת כאן מחדש.
-import { rankEntries, applyDifferential, selectionRates }
-  from '../../../../src/lib/scoring/ranking.ts';
+import { rankEntries } from '../../../../src/lib/scoring/ranking.ts';
 import { ruleSetFromJson, IL_PREMIER, DUBID_5X5 } from '../../../../src/lib/scoring/rules.ts';
 import { applyOverrides } from '../../../../src/lib/ruleOverrides.ts';
 import { LineupInvalidError } from '../../../../src/lib/scoring/validate.ts';
@@ -200,7 +199,7 @@ Deno.serve(async (req) => {
   const rulesFor = {
     full: applyOverrides(base, overrides),
     five: applyOverrides(
-      { ...DUBID_5X5, ...base, constraints: DUBID_5X5.constraints },
+      { ...base, lineupBonus: DUBID_5X5.lineupBonus, constraints: DUBID_5X5.constraints },
       overrides,
     ),
   } as const;
@@ -289,35 +288,21 @@ Deno.serve(async (req) => {
     }
   }
 
-  /* -------- 4. דיפרנציאל, דירוג, כתיבה -------- */
+  /* -------- 4. דירוג וכתיבה -------- */
 
   /* ★ כל מצב מדורג בנפרד, ואין דרך אחרת.
      דוביד 5 ודוביד 11 הם שתי תחרויות, לא אחת: הרכב של חמישה
      לעולם לא יגיע לניקוד של אחת־עשרה, ודירוג משותף היה הופך
-     את דוביד 5 לתחתית קבועה של הטבלה.
-
-     וגם בונוס הנדירות: "אחוז מהמשתתפים שבחרו את השחקן" הוא
-     מספר חסר משמעות אם המונה סופר משתתפים ממשחק אחר. שני
-     המצבים בוחרים מאותו מאגר שחקנים, ולכן בלי ההפרדה כל שחקן
-     בדוביד 5 היה נראה "נדיר" רק כי רוב המשתתפים משחקים 11. */
+     את דוביד 5 לתחתית קבועה של הטבלה. */
   const byMode = new Map<'five' | 'full', Scored[]>();
   for (const s of scores) {
     const list = byMode.get(s.mode);
     if (list) list.push(s); else byMode.set(s.mode, [s]);
   }
 
-  const ranked = [...byMode.values()].flatMap((group) => {
-    const rates = selectionRates(
-      group.map((s) => ({ playerIds: s.lineup.slots.map((x) => x.playerId) })),
-    );
-    const withDifferential = group.map((s) => ({
-      ...s,
-      score: applyDifferential(s.score, rates, group.length),
-    }));
-    return rankEntries(
-      withDifferential.map((s) => ({ entry: s, score: s.score, submittedAt: s.submittedAt })),
-    );
-  });
+  const ranked = [...byMode.values()].flatMap((group) => rankEntries(
+    group.map((s) => ({ entry: s, score: s.score, submittedAt: s.submittedAt })),
+  ));
 
   const rows = ranked.map(({ rank, tied, brokenBy, entry }) => ({
     lineup_id: entry.score.lineupId,
@@ -326,7 +311,8 @@ Deno.serve(async (req) => {
     result_points: entry.score.resultPoints,
     captain_points: entry.score.captainPoints,
     virtual_points: entry.score.virtualPoints,
-    differential_points: entry.score.differentialPoints ?? 0,
+    /* ניקוד 2 (db/76): אין בונוס בחירה נדירה. העמודה נשארת, תמיד 0. */
+    differential_points: 0,
     total_points: entry.score.totalPoints,
     rank,
     // נשמר כדי שהמסך יוכל לומר "הוכרע לפי הקפטן" במקום להסתיר

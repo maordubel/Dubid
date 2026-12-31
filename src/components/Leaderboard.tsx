@@ -52,11 +52,9 @@ const modeLabel = (t: TFn, m: 'full' | 'five'): string => t(m === 'full' ? 'mode
 const TIEBREAK_KEY: Record<TieBreakStage, DictKey | null> = {
   total:        null,
   captain:      'board.lb.tb.captain',
-  differential: 'board.lb.tb.differential',
   goals:        'board.lb.tb.goals',
   assists:      'board.lb.tb.assists',
   clean_sheets: 'board.lb.tb.cleanSheets',
-  other:        'board.lb.tb.other',
   submitted_at: 'board.lb.tb.submittedAt',
 };
 
@@ -164,19 +162,6 @@ export function Leaderboard({
       numeric: true,
       width: '4.5rem',
       render: (r) => <span className="text-chalk-dim">{r.score.captainPoints}</span>,
-    },
-    {
-      key: 'diff',
-      header: t('board.lb.colRare'),
-      primary: false,
-      numeric: true,
-      width: '4.5rem',
-      render: (r) =>
-        (r.score.differentialPoints ?? 0) > 0 ? (
-          <span className="text-tekhelet">+{r.score.differentialPoints}</span>
-        ) : (
-          <span className="text-chalk-dim">—</span>
-        ),
     },
     {
       key: 'total',

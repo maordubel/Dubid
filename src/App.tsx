@@ -77,8 +77,9 @@ import { pulseCounts, usePulse } from './lib/pulse.ts';
 import { distinctShortNames } from './lib/playerNames.ts';
 import { pickName, cleanTeamName, TEAM_NAME_MAX } from './lib/teamNames.ts';
 import { NIGHT_PRESS as NP, MISREGISTER } from './lib/pressPalette.ts';
+import { lineText } from './lib/scoring/labels.ts';
 import {
-  scoringRows, captainRows, differentialRows, tiebreakSteps,
+  ruleBlocks, exampleScore, tiebreakSteps,
 } from './lib/rulesExplain.ts';
 import { checkLeagueCapacity, formatIssue } from './lib/scoring/validate.ts';
 import { useLineup } from './state/useLineup.ts';
@@ -1654,15 +1655,11 @@ function CardScreen({
     const poolById = new Map(pool.map((p) => [p.id, p]));
 
     /* ★ הכרטיס עובר באותו צינור כמו הטבלה — `buildLeaderboard`.
-       קודם הוא קרא ל-`scoreLineup` ישירות, כלומר **בלי בונוס
-       הנדירות ובלי שוברי השוויון**. התוצאה: מספר על התמונה
+       קודם הוא קרא ל-`scoreLineup` ישירות, כלומר **בלי
+       שוברי השוויון**. התוצאה: מספר על התמונה
        ששותפה ומספר אחר בטבלה, על אותו מחזור. מתוך שני מספרים
        שסותרים זה את זה, זה שהמשתמש מאמין לו הוא זה שהוא שלח
-       לחברים — ואז כל הטבלה נראית שבורה.
-
-       שים לב שזה **לא** ייקור: כשיש תוצאות אמת הצינור ממילא רץ
-       בלובי, וכשמדובר בהדגמה יש הגשה אחת ובונוס הנדירות כבוי
-       ממילא (`minEntriesForStats`). */
+       לחברים — ואז כל הטבלה נראית שבורה. */
     const pool2 = hasRealResults && entry
       ? listEntries(gwCode(), entry.mode)
       : entry
@@ -1829,10 +1826,6 @@ function demoGameweek(lineup: ReturnType<typeof useLineup>['lineup']) {
  * עכשיו כל שורה כאן נגזרת מאותו אובייקט שהמנוע מנקד לפיו
  * (`lib/rulesExplain.ts`). אי אפשר לשנות חוק בלי שהמסך ישתנה
  * איתו, כי אין כאן מה לעדכן.
- *
- * ★ ומה שנחשף כשגזרנו: חוקים מכובים שהוצגו כפעילים, שער עצמי
- *   שהמנוע קורא ואיש לא הסביר, בונוס תוצאה שניתן גם למי שלא
- *   שיחק, והסבר שגוי של הבחירה הנדירה. כולם מתוקנים כאן.
  */
 export function RulesScreen({ rulesByMode }: { rulesByMode: Record<Mode, RuleSet> }) {
   const { t: tx, locale } = useI18n();
@@ -1840,10 +1833,9 @@ export function RulesScreen({ rulesByMode }: { rulesByMode: Record<Mode, RuleSet
   const rules = rulesByMode[tab];
   const t = modeTheme(tab === 'five' ? 'five' : 'full');
 
-  const scoring = useMemo(() => scoringRows(rules), [rules, locale]);
-  const captain = useMemo(() => captainRows(rules), [rules, locale]);
-  const differential = useMemo(() => differentialRows(), [locale]);
-  const tiebreak = useMemo(() => tiebreakSteps(rules), [rules, locale]);
+  const blocks = useMemo(() => ruleBlocks(rules), [rules, locale]);
+  const example = useMemo(() => exampleScore(rules), [rules]);
+  const tiebreak = useMemo(() => tiebreakSteps(), [locale]);
   const [sizeA, sizeB] = splitAt(tx('shell.rules.lineupSize', { n: '{n}' }), 'n');
 
   return (
@@ -1903,41 +1895,53 @@ export function RulesScreen({ rulesByMode }: { rulesByMode: Record<Mode, RuleSet
         </p>
       </section>
 
-      <SectionRule>{tx('shell.rules.scoring')}</SectionRule>
-      <table className="mt-2 w-full text-sm">
-        <tbody>
-          {scoring.map((r) => (
-            <tr key={r.label} className="border-b border-gold/15 align-top">
-              <td className="py-2.5 text-start">
-                {r.label}
-                {r.note && (
-                  <span className="mt-0.5 block text-[12px] leading-snug text-chalk-dim">
-                    {r.note}
-                  </span>
-                )}
-              </td>
-              <td className="num py-2.5 text-end text-gold">{r.value}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <SectionRule>{tx('shell.rules.captain')}</SectionRule>
-      <ul className="mt-2 space-y-2 text-sm text-chalk-2">
-        {captain.map((r, i) => (
-          <li key={`${r.label}-${i}`}>
-            {r.label && <b className="text-armband">{r.label}</b>}
-            {r.label && r.note && ' — '}
-            {r.note}
-          </li>
+      <SectionRule>{tx('shell.rules.how')}</SectionRule>
+      <p className="mt-1 text-sm text-chalk-2">{tx('shell.rules.howNote')}</p>
+      {/* ★ ארבעה חלקים, אותו סדר ואותם שמות כמו בפירוט הניקוד ובכרטיס. */}
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {blocks.map((b, i) => (
+          <section key={b.key}
+                   className={`rounded-2xl border border-gold/15 bg-night-2 p-4 ${b.key === 'player' || b.key === 'bonus' ? 'sm:col-span-2' : ''}`}>
+            <h3 className="font-press flex items-baseline gap-2 text-lg font-black">
+              <span className="num" aria-hidden="true" style={{ color: t.accentLight }}>{i + 1}</span>
+              {b.title}
+            </h3>
+            <p className="mt-0.5 text-[13px] leading-snug text-chalk-2">{b.lead}</p>
+            {b.rows.length > 0 && (
+              <dl className={`mt-2 text-sm ${b.key === 'player' ? 'sm:grid sm:grid-cols-2 sm:gap-x-6' : ''}`}>
+                {b.rows.map((r) => (
+                  <div key={r.label} className="flex items-start justify-between gap-3 border-b border-gold/15 py-2">
+                    <dt className="min-w-0">
+                      {r.label}
+                      {r.note && <span className="mt-0.5 block text-[12px] leading-snug text-chalk-dim">{r.note}</span>}
+                    </dt>
+                    <dd dir="ltr" className={`num shrink-0 font-black ${r.value.startsWith('-') ? 'text-flare' : 'text-gold'}`}>{r.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </section>
         ))}
-      </ul>
+      </div>
+
+      <section className="mt-3 rounded-2xl border p-4" style={{ borderColor: `${t.accent}4d`, background: `${t.accent}14` }}>
+        <h3 className="text-[13px] font-black">{tx('shell.rules.example')}</h3>
+        <dl className="mt-1.5 text-sm">
+          {example.lines.map((l) => (
+            <div key={l.reason} className="flex justify-between gap-3 py-1">
+              <dt>{lineText(l.reason, l.count, l.meta)}</dt>
+              <dd dir="ltr" className="num font-black">{l.points > 0 ? '+' : ''}{l.points}</dd>
+            </div>
+          ))}
+          <div className="mt-1 flex justify-between gap-3 border-t border-gold/15 pt-2 font-black">
+            <dt>{tx('score.total')}</dt>
+            <dd dir="ltr" className="num text-xl text-gold">{example.total}</dd>
+          </div>
+        </dl>
+      </section>
 
       {/*
-        ★ שוברי השוויון היו חסרים מהמסך הזה, ואחר כך היו **שגויים**:
-        המסך הבטיח שמונה שלבים, אבל אחד מהם ("שאר התרומה המאומתת")
-        מורכב מחוקים שמכוונים ל-0 ולכן לעולם לא יכול להכריע.
-        עכשיו הרשימה נגזרת מהחוקים, ומדלגת על שלב מת.
+        ★ הרשימה זהה לסדר ההשוואה במנוע (`COMPARATORS`).
       */}
       <SectionRule>{tx('shell.rules.tie')}</SectionRule>
       <p className="mt-1 text-sm text-chalk-2">
@@ -1951,28 +1955,6 @@ export function RulesScreen({ rulesByMode }: { rulesByMode: Record<Mode, RuleSet
           </li>
         ))}
       </ol>
-
-      <SectionRule>{tx('shell.rules.rare')}</SectionRule>
-      <p className="mt-1 text-sm text-chalk-2">
-        {tx('shell.rules.rareNote')}
-      </p>
-      <table className="mt-2 w-full text-sm">
-        <tbody>
-          {differential.map((r, i) => (
-            <tr key={`${r.label}-${i}`} className="border-b border-gold/15 align-top">
-              <td className="py-2.5 text-start">
-                {r.label}
-                {r.note && (
-                  <span className="mt-0.5 block text-[12px] leading-snug text-chalk-dim">
-                    {r.note}
-                  </span>
-                )}
-              </td>
-              <td className="num py-2.5 text-end text-gold">{r.value}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
 
       <ShadesDivider className="my-7 px-8" />
 

@@ -7,16 +7,13 @@ import type { Entry } from './dict.ts';
 export const DICT_BOARD = {
   /* ---- דירוג חכמים (Leaderboard) ---- */
   'board.lb.tb.captain':      { he: 'הוכרע לפי הקפטן', en: 'Decided by captain points', el: 'Κρίθηκε από τον αρχηγό' },
-  'board.lb.tb.differential': { he: 'הוכרע לפי בחירות נדירות', en: 'Decided by rare picks', el: 'Κρίθηκε από τις σπάνιες επιλογές' },
   'board.lb.tb.goals':        { he: 'הוכרע לפי שערים', en: 'Decided by goals', el: 'Κρίθηκε από τα γκολ' },
   'board.lb.tb.assists':      { he: 'הוכרע לפי בישולים', en: 'Decided by assists', el: 'Κρίθηκε από τις ασίστ' },
   'board.lb.tb.cleanSheets':  { he: 'הוכרע לפי שערים נקיים', en: 'Decided by clean sheets', el: 'Κρίθηκε από τις ανέπαφες εστίες' },
-  'board.lb.tb.other':        { he: 'הוכרע לפי תרומה נוספת', en: 'Decided by other contribution', el: 'Κρίθηκε από άλλη συνεισφορά' },
   'board.lb.tb.submittedAt':  { he: 'הוכרע לפי זמן ההגשה', en: 'Decided by submission time', el: 'Κρίθηκε από την ώρα υποβολής' },
   'board.lb.colPlayer':       { he: 'שחקן', en: 'Player', el: 'Παίκτης' },
   'board.lb.me':              { he: 'אני', en: 'Me', el: 'Εγώ' },
   'board.lb.colCaptain':      { he: 'קפטן', en: 'Captain', el: 'Αρχηγός' },
-  'board.lb.colRare':         { he: 'נדיר', en: 'Rare', el: 'Σπάνιο' },
   'board.lb.colPts':          { he: 'נק׳', en: 'Pts', el: 'Β.' },
   'board.lb.title':           { he: 'דירוג חכמים', en: 'Smart ranking', el: 'Κατάταξη των έξυπνων' },
   'board.lb.lineups':         { he: 'הרכבים', en: 'lineups', el: 'ενδεκάδες' },
@@ -146,8 +143,6 @@ export const DICT_BOARD = {
   'story.yourCaptain':  { he: 'הקפטן שלך', en: 'Your captain', el: 'Ο αρχηγός σου' },
   'story.bestPick':     { he: 'הבחירה הכי טובה', en: 'Best pick', el: 'Η καλύτερη επιλογή' },
   'story.worstPick':    { he: 'הבחירה שכאבה', en: 'Worst pick', el: 'Η χειρότερη επιλογή' },
-  'story.rare':         { he: 'בחירה נדירה', en: 'Rare pick', el: 'Σπάνια επιλογή' },
-  'story.rareText':     { he: 'מצאת שחקן שרוב הליגה פספסה', en: 'You found a player most of the league missed', el: 'Βρήκες παίκτη που οι περισσότεροι έχασαν' },
   'story.next':         { he: 'המחזור הבא ←', en: 'Next round →', el: 'Επόμενη αγωνιστική →' },
 
   /* ---- הודעות מערכת (store) ---- */

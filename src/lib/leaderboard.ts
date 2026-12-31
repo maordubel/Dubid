@@ -3,16 +3,9 @@
  *
  * ★ למה הקובץ הזה קיים
  *
- * חישוב הדירוג הוא שלושה שלבים שחייבים לקרות בסדר הזה:
- *
- *      1. ניקוד כל הגשה בנפרד            (scoreLineup)
- *      2. בונוס נדירות — דורש את כולן יחד (selectionRates → applyDifferential)
- *      3. דירוג עם שוברי שוויון           (rankEntries)
- *
- * שלב 2 הוא הסיבה. הוא לא יכול לחיות במנוע, כי המנוע רואה הרכב
- * אחד. עד עכשיו הוא חי בתוך `Leaderboard.tsx`, ולכן כל מסך אחר
- * שרצה להציג "המקום שלי" היה חייב או לשכפל את שלושת השלבים או
- * לוותר. הלובי ויתר.
+ * הדירוג הוא שני שלבים: ניקוד כל הגשה (scoreLineup) ואז דירוג עם
+ * שוברי שוויון (rankEntries). הוא חי כאן ולא במסך, כדי שהלובי, הטבלה
+ * וכרטיס השיתוף יראו את אותו מקום.
  *
  * עכשיו: מסך אחד קורא, כולם מקבלים את אותו מספר. אם מסך יראה
  * מקום שונה מהטבלה — זה באג בקובץ הזה, ולא בשני מסכים שנפרדו.
@@ -21,7 +14,7 @@
  * localStorage, אין Supabase, ואין React. לכן היא נבדקת.
  */
 import { scoreLineup } from './scoring/engine.ts';
-import { applyDifferential, rankEntries, selectionRates, type TieBreakStage } from './scoring/ranking.ts';
+import { rankEntries, type TieBreakStage } from './scoring/ranking.ts';
 import type { LineupScore, PlayerPerformance, TeamOutcome } from './scoring/types.ts';
 import type { RuleSet } from './scoring/rules.ts';
 
@@ -76,18 +69,9 @@ export function buildLeaderboard<E extends RankableEntry>(
     }
   }
 
-  // 2 — נדירות. דורש את כל ההגשות יחד.
-  const rates = selectionRates(
-    scored.map((s) => ({ playerIds: s.entry.lineup.slots.map((x) => x.playerId) })),
-  );
-  const withDiff = scored.map((s) => ({
-    ...s,
-    score: applyDifferential(s.score, rates, scored.length),
-  }));
-
-  // 3 — דירוג דטרמיניסטי.
+  // 2 — דירוג דטרמיניסטי.
   return rankEntries(
-    withDiff.map((s) => ({ entry: s, score: s.score, submittedAt: s.entry.submittedAt })),
+    scored.map((s) => ({ entry: s, score: s.score, submittedAt: s.entry.submittedAt })),
   ).map((r) => ({
     rank: r.rank,
     tied: r.tied,

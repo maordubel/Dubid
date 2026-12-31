@@ -163,3 +163,11 @@ on load (`src/lib/league.ts → takeIncomingLeague`) and kept in memory + sessio
 - No door on the screen is a normal state: nothing is open in this league. Check with `select shared.doors()`.
 - Clicks are counted in `shared.v_handoff_outcome` (moments `next_moment`, `back_to_story`).
 - Marks and shirt numerals: `src/assets/marks.woff2`, built in OFFSIDES by `scripts/marks/build.py`. A new drawing is a line in `marks.txt`, then both fonts are rebuilt.
+
+## ניקוד 2 ודף נתונים חלקי (db/76, 31.12.2026)
+
+- החוקים: `docs/SCORING.md`.
+- משחק שהסתיים ובו דף הסטטיסטיקה נעצר במחצית (`game.match_sheet_partial`: פחות מ-11 שחקנים, אף אחד לא
+  הגיע ל-60 דקות, או פחות מ-700 דקות לקבוצה) מתריע `match_stats_missing`, עוצר פרסום ל-14 שעות מהבעיטה
+  ונקרא שוב לבד — גם עד 10 ימים אחרי פרסום, ואז המחזור מנוקד מחדש לבד.
+- מחזור ישן יותר: קריאה חוזרת עם `game.ingest_request_body(league_id, 'sweep', round)` ואחריה `game.request_rescore(code)`.
