@@ -67,17 +67,19 @@ END $$;
 --     נקלטו — לא. הכיסוי החלקי נבדק ב-`22_publish_gate`.
 -- =====================================================================
 DO $$
-DECLARE v_gw UUID; r RECORD; v_player UUID;
+DECLARE v_gw UUID;
 BEGIN
   SELECT id INTO v_gw FROM game.gameweeks WHERE code = 'gw-2';
 
-  FOR r IN SELECT id, home_team_id FROM core.weekly_matches WHERE gameweek_id = v_gw LOOP
-    SELECT player_id INTO v_player FROM core.squads
-     WHERE team_id = r.home_team_id AND valid_to IS NULL LIMIT 1;
-    INSERT INTO core.player_match_stats (match_id, player_id, team_id, minutes)
-    VALUES (r.id, v_player, r.home_team_id, 90)
-    ON CONFLICT DO NOTHING;
-  END LOOP;
+  /* db/76: דף מלא = 11 שחקנים ל-90 דקות בכל קבוצה, לא שורה אחת */
+  INSERT INTO core.player_match_stats (match_id, player_id, team_id, minutes)
+  SELECT m.id, q.player_id, q.team_id, 90
+    FROM core.weekly_matches m
+    CROSS JOIN LATERAL (VALUES (m.home_team_id), (m.away_team_id)) t(team_id)
+    CROSS JOIN LATERAL (SELECT s.player_id, s.team_id FROM core.squads s
+                         WHERE s.team_id = t.team_id AND s.valid_to IS NULL ORDER BY s.player_id LIMIT 11) q
+   WHERE m.gameweek_id = v_gw
+  ON CONFLICT (match_id, player_id) DO UPDATE SET minutes = 90;
 
   IF EXISTS (SELECT 1 FROM game.gameweek_needs_backfill() WHERE code = 'gw-2') THEN
     RAISE EXCEPTION 'FAIL 2: מחזור שכל משחקיו נקלטו סומן כנפל';

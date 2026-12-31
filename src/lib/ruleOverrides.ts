@@ -37,7 +37,7 @@
  *
  * ★ הקובץ טהור: אין רשת, אין DOM. הוא מקבל מפה ומחזיר RuleSet.
  */
-import type { RuleSet } from './scoring/rules.ts';
+import { DUBID_5X5, IL_PREMIER, type RuleSet } from './scoring/rules.ts';
 import type { Position } from './scoring/types.ts';
 
 /** מפה שטוחה, כפי שהיא חוזרת מ-`game.scoring_rules()`. */
@@ -58,7 +58,7 @@ const POSITIONS: Position[] = ['GK', 'DEF', 'MID', 'FWD'];
 export const RULE_KEYS: Array<{
   key: string;
   label: string;
-  group: 'אישי' | 'עונשים' | 'שוער' | 'תוצאה' | 'קפטן' | 'וירטואלי';
+  group: 'אישי' | 'עונשים' | 'שוער' | 'תוצאה' | 'קפטן' | 'בונוס DUBID';
   hint?: string;
 }> = [
   { key: 'goal.GK',  label: 'שער · שוער',  group: 'אישי' },
@@ -67,8 +67,17 @@ export const RULE_KEYS: Array<{
   { key: 'goal.FWD', label: 'שער · חלוץ',  group: 'אישי' },
   { key: 'assist',   label: 'בישול',       group: 'אישי' },
   { key: 'minutesPlayed', label: 'הופעה', group: 'אישי',
-    hint: 'נקודות על עצם הכניסה למגרש. 0 = כבוי.' },
+    hint: 'עד 60 דקות. 0 = כבוי.' },
   { key: 'minutes60Plus', label: 'מעל 60 דקות', group: 'אישי' },
+
+  { key: 'star', label: 'כוכב המשחק', group: 'אישי',
+    hint: 'הדירוג הגבוה במשחק לפי ספק הנתונים. 0 = כבוי.' },
+  { key: 'defensiveWall.points', label: 'קיר הגנתי · נקודות', group: 'אישי' },
+  { key: 'defensiveWall.DEF', label: 'קיר הגנתי · סף מגן', group: 'אישי',
+    hint: 'חטיפות + יירוטים + הרחקות + חסימות. 0 = כבוי.' },
+  { key: 'defensiveWall.MID', label: 'קיר הגנתי · סף קשר', group: 'אישי',
+    hint: 'כולל חילוצי כדור. 0 = כבוי.' },
+  { key: 'defensiveWall.FWD', label: 'קיר הגנתי · סף חלוץ', group: 'אישי' },
 
   { key: 'yellowCard', label: 'כרטיס צהוב', group: 'עונשים' },
   { key: 'redCard',    label: 'כרטיס אדום', group: 'עונשים' },
@@ -77,6 +86,9 @@ export const RULE_KEYS: Array<{
   { key: 'cleanSheet.GK',  label: 'שער נקי · שוער', group: 'שוער' },
   { key: 'cleanSheet.DEF', label: 'שער נקי · מגן',  group: 'שוער' },
   { key: 'cleanSheet.MID', label: 'שער נקי · קשר',  group: 'שוער' },
+  { key: 'cleanSheet.FWD', label: 'שער נקי · חלוץ', group: 'שוער' },
+  { key: 'goalsConceded.GK',  label: 'ספיגות · שוער', group: 'עונשים', hint: 'לכל שני שערים.' },
+  { key: 'goalsConceded.DEF', label: 'ספיגות · מגן',  group: 'עונשים', hint: 'לכל שני שערים.' },
   { key: 'savesPoints',    label: 'הצלות',          group: 'שוער',
     hint: 'נקודות לכל שלוש הצלות. 0 = כבוי.' },
   { key: 'penaltySaved',   label: 'עצירת פנדל',     group: 'שוער' },
@@ -87,11 +99,15 @@ export const RULE_KEYS: Array<{
   { key: 'result.L', label: 'הפסד',          group: 'תוצאה' },
 
   { key: 'captain.multiplier', label: 'מכפיל הקפטן', group: 'קפטן',
-    hint: '★ שינוי כאן משנה את כל אופי המשחק. פי 3 הוא האיזון הנוכחי.' },
+    hint: '★ שינוי כאן משנה את כל אופי המשחק. פי 2 הוא האיזון הנוכחי.' },
 
-  { key: 'virtualGoal.points', label: 'שער וירטואלי', group: 'וירטואלי' },
-  { key: 'virtualGoal.goalsPerVirtual', label: 'שערים לכל וירטואלי', group: 'וירטואלי' },
+  { key: 'lineupBonus.points', label: 'בונוס DUBID · נקודות', group: 'בונוס DUBID' },
+  { key: 'lineupBonus.full', label: 'כמה תורמים · דוביד 11', group: 'בונוס DUBID',
+    hint: 'שחקנים שהבקיעו או בישלו. 0 = כבוי.' },
+  { key: 'lineupBonus.five', label: 'כמה תורמים · דוביד 5', group: 'בונוס DUBID' },
 ];
+
+const isFive = (r: RuleSet) => r.constraints.lineupSize === DUBID_5X5.constraints.lineupSize;
 
 const ALLOWED = new Set(RULE_KEYS.map((r) => r.key));
 
@@ -108,8 +124,16 @@ export function readRule(rules: RuleSet, key: string): number | undefined {
     return rules.resultBonus[tail as 'W' | 'D' | 'L'];
   }
   if (head === 'captain' && tail === 'multiplier') return rules.captain.multiplier;
-  if (head === 'virtualGoal' && tail) {
-    return rules.virtualGoal[tail as 'points' | 'goalsPerVirtual'];
+  if (head === 'goalsConceded' && tail) return rules.personal.goalsConceded[tail as Position];
+  if (head === 'defensiveWall' && tail) {
+    const w = rules.personal.defensiveWall;
+    return tail === 'points' ? w.points : w.threshold[tail as Position];
+  }
+  if (head === 'lineupBonus' && tail) {
+    if (tail === 'points') return rules.lineupBonus.points;
+    /* הסף הוא לכל מצב לחוד; במצב השני מציגים את ברירת המחדל שלו. */
+    if ((tail === 'five') === isFive(rules)) return rules.lineupBonus.contributors;
+    return (tail === 'five' ? DUBID_5X5 : IL_PREMIER).lineupBonus.contributors;
   }
   if (!tail) {
     const v = (rules.personal as unknown as Record<string, unknown>)[head];
@@ -136,10 +160,14 @@ export function applyOverrides(rules: RuleSet, overrides: RuleOverrides): RuleSe
       goal: { ...rules.personal.goal },
       cleanSheet: { ...rules.personal.cleanSheet },
       goalsConceded: { ...rules.personal.goalsConceded },
+      defensiveWall: {
+        ...rules.personal.defensiveWall,
+        threshold: { ...rules.personal.defensiveWall.threshold },
+      },
     },
     resultBonus: { ...rules.resultBonus },
-    virtualGoal: { ...rules.virtualGoal },
-    captain: { ...rules.captain, immunity: { ...rules.captain.immunity } },
+    lineupBonus: { ...rules.lineupBonus },
+    captain: { ...rules.captain },
     constraints: rules.constraints,
     /* ★ הגרסה עולה. היא נכתבת לתוך כל `LineupScore`, ולכן שתי
        תוצאות שחושבו תחת איזון שונה לא נראות זהות בהיסטוריה. */
@@ -161,10 +189,16 @@ export function applyOverrides(rules: RuleSet, overrides: RuleOverrides): RuleSe
       /* ★ מכפיל שלילי או אפס הופך את הקפטן לעונש. הטווח נאכף
          גם בשרת, אבל מספר אחד שחומק מפיל מחזור שלם. */
       next.captain.multiplier = Math.max(1, value);
-    } else if (head === 'virtualGoal' && tail === 'points') {
-      next.virtualGoal.points = value;
-    } else if (head === 'virtualGoal' && tail === 'goalsPerVirtual') {
-      next.virtualGoal.goalsPerVirtual = Math.max(1, Math.round(value));
+    } else if (head === 'goalsConceded' && POSITIONS.includes(tail as Position)) {
+      next.personal.goalsConceded[tail as Position] = value;
+    } else if (head === 'defensiveWall' && tail === 'points') {
+      next.personal.defensiveWall.points = value;
+    } else if (head === 'defensiveWall' && POSITIONS.includes(tail as Position)) {
+      next.personal.defensiveWall.threshold[tail as Position] = Math.max(0, Math.round(value));
+    } else if (head === 'lineupBonus' && tail === 'points') {
+      next.lineupBonus.points = value;
+    } else if (head === 'lineupBonus' && (tail === 'five') === isFive(rules)) {
+      next.lineupBonus.contributors = Math.max(0, Math.round(value));
     } else if (!tail) {
       (next.personal as unknown as Record<string, number>)[head] = value;
     }

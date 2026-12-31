@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { scoreLineup, rankGameweek } from '../src/lib/scoring/engine.ts';
-import { IL_PREMIER, EN_PREMIER, resolveRules, formationForSize,
+import { IL_PREMIER, DUBID_5X5, EN_PREMIER, resolveRules, formationForSize,
          type RuleSet } from '../src/lib/scoring/rules.ts';
 import { validateLineup, teamCoverage, teamBlock, checkLeagueCapacity,
          LineupInvalidError, formatIssue } from '../src/lib/scoring/validate.ts';
@@ -58,81 +58,98 @@ const sub = (score: any, playerId: string) =>
 /* =================================================================
    1 · ציון אינדיבידואלי — לפי המפרט
    ================================================================= */
-test('שער: שוער 6 · מגן 6 · קשר 5 · חלוץ 4', () => {
-  // עמדת הניקוד נקבעת לפי המשבצת בהרכב, ולכן בודקים דרך המשבצת המתאימה
-  const bySlot: Array<[number, Position, number]> = [[1, 'GK', 6], [2, 'DEF', 6], [6, 'MID', 5], [9, 'FWD', 4]];
-  for (const [n, pos, pts] of bySlot) {
-    const s = math(lineup({ captain: 99 }), { [`P${n}`]: perf(n, pos, { goals: 1 }) });
-    assert.equal(sub(s, `P${n}`), pts, `${pos} goal`);
-  }
+const solo = (n: number, pos: Position, o: Partial<PlayerPerformance>, outs: any = {}, rules = IL_PREMIER) =>
+  sub(math(lineup({ captain: 99 }), { [`P${n}`]: perf(n, pos, o) }, outs, rules), `P${n}`);
+/** הנקודות מעבר ל-2 של 60+ דקות. */
+const extra = (n: number, pos: Position, o: Partial<PlayerPerformance>) => solo(n, pos, o) - 2;
+
+test('דקות: עד 60 = 1 · 60 ומעלה = 2 · לא שיחק = 0', () => {
+  assert.equal(solo(3, 'DEF', { minutes: 12 }), 1);
+  assert.equal(solo(3, 'DEF', { minutes: 59 }), 1);
+  assert.equal(solo(3, 'DEF', { minutes: 60 }), 2);
+  assert.equal(solo(10, 'FWD', { minutes: 0, played: false }), 0);
 });
 
-test('בישול = 3', () => {
-  const s = math(lineup({ captain: 99 }), { P6: perf(6, 'MID', { assists: 2 }) }, {}, IL_PREMIER);
-  assert.equal(sub(s, 'P6'), 6);
+test('שער: שוער 10 · מגן 6 · קשר 5 · חלוץ 4 · בישול 3', () => {
+  const bySlot: Array<[number, Position, number]> = [[1, 'GK', 10], [2, 'DEF', 6], [6, 'MID', 5], [9, 'FWD', 4]];
+  for (const [n, pos, pts] of bySlot) assert.equal(extra(n, pos, { goals: 1 }), pts, `${pos} goal`);
+  assert.equal(extra(6, 'MID', { assists: 2 }), 6);
 });
 
-test('קלין-שיט = 4, אחיד לכל העמדות, ודורש 60 דקות', () => {
-  const full = math(lineup({ captain: 99 }),
-    { P1: perf(1, 'GK', { cleanSheet: true }), P2: perf(2, 'DEF', { cleanSheet: true }) });
-  assert.equal(sub(full, 'P1'), 4);
-  assert.equal(sub(full, 'P2'), 4);
-
-  const short = math(lineup({ captain: 99 }),
-    { P1: perf(1, 'GK', { minutes: 45, cleanSheet: true }) });
-  assert.equal(line(short, 'P1', Reason.CleanSheet), undefined);
+test('שער נקי: שוער ומגן 4 · קשר 1 · חלוץ 0, ודורש 60 דקות', () => {
+  assert.equal(extra(1, 'GK', { cleanSheet: true }), 4);
+  assert.equal(extra(2, 'DEF', { cleanSheet: true }), 4);
+  assert.equal(extra(6, 'MID', { cleanSheet: true }), 1);
+  assert.equal(extra(9, 'FWD', { cleanSheet: true }), 0);
+  assert.equal(solo(1, 'GK', { minutes: 45, cleanSheet: true }), 1);
 });
 
-test('כרטיסים: צהוב ‎-1‎ · אדום ‎-3‎', () => {
-  const s = math(lineup({ captain: 99 }),
-    { P6: perf(6, 'MID', { yellowCards: 1, redCards: 1 }) });
-  assert.equal(sub(s, 'P6'), -4);
+test('שוער: נקודה לכל 3 הצלות, 5 על עצירת פנדל', () => {
+  assert.equal(extra(1, 'GK', { saves: 2 }), 0);
+  assert.equal(extra(1, 'GK', { saves: 7 }), 2);
+  assert.equal(extra(1, 'GK', { penaltiesSaved: 1 }), 5);
 });
 
-test('אין נקודות על עצם ההשתתפות (לפי המפרט)', () => {
-  const s = math(lineup({ captain: 99 }), { P3: perf(3, 'DEF') }, {}, IL_PREMIER);
-  assert.equal(sub(s, 'P3'), 0);
+test('ספיגות: שוער ומגן ‎-1‎ לכל שניים, קשר וחלוץ לא', () => {
+  assert.equal(extra(1, 'GK', { goalsConceded: 1 }), 0);
+  assert.equal(extra(2, 'DEF', { goalsConceded: 5 }), -2);
+  assert.equal(extra(6, 'MID', { goalsConceded: 5 }), 0);
 });
 
-test('שחקן שלא שיחק — אפס', () => {
-  const s = math(lineup({ captain: 99 }),
-    { P10: perf(10, 'FWD', { minutes: 0, played: false }) });
-  assert.equal(sub(s, 'P10'), 0);
+test('עונשים: צהוב ‎-1‎ · אדום ‎-3‎ · שער עצמי ‎-2‎ · פנדל שהוחמץ ‎-2‎', () => {
+  assert.equal(extra(6, 'MID', { yellowCards: 1, redCards: 1 }), -4);
+  assert.equal(extra(6, 'MID', { ownGoals: 1 }), -2);
+  assert.equal(extra(6, 'MID', { penaltiesMissed: 1 }), -2);
+});
+
+test('★ קיר הגנתי: מגן 10 פעולות, קשר וחלוץ 12 כולל חילוצים — בונוס אחד', () => {
+  const cbit = { tacklesWon: 3, interceptions: 2, clearances: 3, blocks: 2 };
+  assert.equal(extra(2, 'DEF', { actions: cbit }), 2);
+  assert.equal(extra(2, 'DEF', { actions: { ...cbit, blocks: 1 } }), 0, '9 זה לא 10');
+  assert.equal(extra(2, 'DEF', { actions: { ...cbit, blocks: 1, recoveries: 9 } }), 0, 'חילוצים לא נספרים למגן');
+  assert.equal(extra(2, 'DEF', { actions: { ...cbit, clearances: 30 } }), 2, 'סף, לא נקודה לפעולה');
+  assert.equal(extra(6, 'MID', { actions: cbit }), 0);
+  assert.equal(extra(6, 'MID', { actions: { ...cbit, recoveries: 2 } }), 2);
+  assert.equal(extra(1, 'GK', { actions: { ...cbit, clearances: 30 } }), 0, 'שוער מתוגמל על הצלות');
+});
+
+test('כוכב המשחק = 3', () => {
+  assert.equal(extra(9, 'FWD', { actions: { star: 1 } }), 3);
 });
 
 /* =================================================================
-   2 · בונוס תוצאה קבוצתית
+   2 · תוצאת הקבוצה
    ================================================================= */
-test('בונוס תוצאה: ניצחון ‎+4‎ · תיקו ‎+1‎ · הפסד 0', () => {
-  for (const [result, pts] of [['W', 4], ['D', 1], ['L', 0]] as const) {
-    const s = math(lineup({ captain: 99 }),
-      { P3: perf(3, 'DEF') }, { T3: outcome(3, result, 1) });
-    assert.equal(sub(s, 'P3'), pts, `result ${result}`);
+test('כמו בטבלה: ניצחון 3 · תיקו 1 · הפסד 0', () => {
+  for (const [result, pts] of [['W', 3], ['D', 1], ['L', 0]] as const) {
+    assert.equal(solo(3, 'DEF', {}, { T3: outcome(3, result, 1) }), 2 + pts, `result ${result}`);
   }
 });
 
+test('★ מי שלא עלה למגרש לא מקבל את הניצחון של הקבוצה', () => {
+  assert.equal(solo(3, 'DEF', { minutes: 0, played: false }, { T3: outcome(3, 'W', 1) }), 0);
+  assert.equal(solo(3, 'DEF', { minutes: 5 }, { T3: outcome(3, 'W', 1) }), 4);
+});
+
 /* =================================================================
-   3 · שער ההרכב הווירטואלי
+   3 · בונוס DUBID
    ================================================================= */
-test('כל 2 שערים של קבוצות ההרכב = שער וירטואלי של 5 נקודות', () => {
-  const outcomes: Record<string, TeamOutcome> = {};
-  [2,1,0,0,3,2,1,0,2,0,3].forEach((g, i) => { outcomes[`T${i+1}`] = outcome(i+1, 'D', g); });
-  const s = math(lineup({ captain: 99 }), {}, outcomes, IL_PREMIER);
-  // 14 שערים -> 7 שערים וירטואליים -> 35 נקודות
-  assert.equal(s.virtualPoints, 35);
-  assert.equal(s.bonusLines[0].count, 7);
-  assert.equal((s.bonusLines[0].meta as any).teamGoalsTotal, 14);
+test('★ בונוס DUBID: 3 שחקנים שונים שהבקיעו או בישלו = 5', () => {
+  const two = { P6: perf(6, 'MID', { goals: 3 }), P7: perf(7, 'MID', { assists: 1 }) };
+  assert.equal(math(lineup({ captain: 99 }), two).virtualPoints, 0, 'שלושה שערים של אחד הם שחקן אחד');
+  const three = math(lineup({ captain: 99 }), { ...two, P2: perf(2, 'DEF', { goals: 1, assists: 1 }) });
+  assert.equal(three.virtualPoints, 5);
+  assert.equal(three.bonusLines[0].count, 3);
 });
 
-test('שער בודד לא מייצר שער וירטואלי (שארית נשמרת בפירוט)', () => {
-  const outcomes: Record<string, TeamOutcome> = { T1: outcome(1, 'W', 1) };
-  const s = math(lineup({ captain: 99 }), {}, outcomes, IL_PREMIER);
-  assert.equal(s.virtualPoints, 0);
+test('שערים של הקבוצות לא מזכים בכלום', () => {
+  const outs = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`T${i + 1}`, outcome(i + 1, 'D', 3, 3)]));
+  assert.equal(math(lineup({ captain: 99 }), {}, outs).totalPoints, 0);
 });
 
-test('קבוצה בלי משחק לא נספרת', () => {
-  const s = math(lineup({ captain: 99 }), {}, {}, IL_PREMIER);
-  assert.equal(s.virtualPoints, 0);
+test('בדוביד 5 מספיקים שניים', () => {
+  const p = { P6: perf(6, 'MID', { goals: 1 }), P7: perf(7, 'MID', { assists: 1 }) };
+  assert.equal(math(lineup({ captain: 99 }), p, {}, DUBID_5X5).virtualPoints, 5);
 });
 
 /* =================================================================
@@ -216,44 +233,19 @@ test('מערך לא תואם לעמדות נדחה', () => {
 /* =================================================================
    5 · ★ הקפטן הדובידי
    ================================================================= */
-test('הקפטן מכפיל פי 3', () => {
-  const s = scoreLineup(lineup(), { P9: perf(9, 'FWD', { goals: 1 }) }, {}, IL_PREMIER);
-  assert.equal(line(s, 'P9', Reason.CaptainMultiplier).points, 8);  // בסיס 4 ×3
-  assert.equal(sub(s, 'P9'), 12);
-});
-
-test('חסינות: צהוב מבוטל אחרי 60 דקות כשלא הפסידו', () => {
-  const s = scoreLineup(lineup(),
-    { P9: perf(9, 'FWD', { goals: 1, yellowCards: 1 }) },
+test('★ הקפטן: כל הנקודות ×2, כולל תוצאת הקבוצה', () => {
+  const s = scoreLineup(lineup(), { P9: perf(9, 'FWD', { goals: 1, yellowCards: 1 }) },
     { T9: outcome(9, 'W', 1) }, IL_PREMIER);
-  assert.equal(line(s, 'P9', Reason.Yellow).points, -1);        // הכרטיס נשאר בפירוט
-  assert.equal(line(s, 'P9', Reason.CaptainImmunity).points, 1); // והזיכוי לידו
-  // 4 שער + 4 ניצחון - 1 צהוב + 1 חסינות = 8 ; ×3 => 24
-  assert.equal(sub(s, 'P9'), 24);
+  // 2 דקות + 4 שער - 1 צהוב + 3 ניצחון = 8
+  assert.equal(line(s, 'P9', Reason.CaptainMultiplier).points, 8);
+  assert.equal(sub(s, 'P9'), 16);
+  assert.equal(s.captainPoints, 8);
 });
 
-test('אין חסינות בהפסד', () => {
-  const s = scoreLineup(lineup(),
-    { P9: perf(9, 'FWD', { goals: 1, yellowCards: 1 }) },
-    { T9: outcome(9, 'L', 0, 2) }, IL_PREMIER);
-  assert.equal(line(s, 'P9', Reason.CaptainImmunity), undefined);
-});
-
-test('אין חסינות מתחת ל-60 דקות', () => {
-  const s = scoreLineup(lineup(),
-    { P9: perf(9, 'FWD', { minutes: 40, goals: 1, yellowCards: 1 }) },
-    { T9: outcome(9, 'W', 1) }, IL_PREMIER);
-  assert.equal(line(s, 'P9', Reason.CaptainImmunity), undefined);
-});
-
-test('כרטיס אדום אף פעם לא נסלח', () => {
-  const s = scoreLineup(lineup(),
-    { P9: perf(9, 'FWD', { goals: 2, redCards: 1 }) },
-    { T9: outcome(9, 'W', 2) }, IL_PREMIER);
-  assert.equal(line(s, 'P9', Reason.Red).points, -3);
-  assert.equal(line(s, 'P9', Reason.CaptainImmunity), undefined);
-  // 8 שערים + 4 ניצחון - 3 אדום = 9 ; ×3 => 27
-  assert.equal(sub(s, 'P9'), 27);
+test('גם ציון שלילי מוכפל — חוק אחד בלי חריגים', () => {
+  const s = scoreLineup(lineup(), { P9: perf(9, 'FWD', { ownGoals: 2, redCards: 1 }) },
+    { T9: outcome(9, 'L', 0, 3) }, IL_PREMIER);
+  assert.equal(sub(s, 'P9'), -10);   // 2 - 4 - 3 = -5, ×2
 });
 
 test('קפטן שלא שיחק — הכפולה עוברת לסגן', () => {
@@ -261,7 +253,7 @@ test('קפטן שלא שיחק — הכפולה עוברת לסגן', () => {
     { P9: perf(9, 'FWD', { minutes: 0, played: false }), P11: perf(11, 'FWD', { goals: 1 }) },
     {}, IL_PREMIER);
   assert.ok(line(s, 'P11', Reason.CaptainTransferred));
-  assert.equal(line(s, 'P11', Reason.CaptainMultiplier).points, 8);
+  assert.equal(line(s, 'P11', Reason.CaptainMultiplier).points, 6);
   assert.equal(line(s, 'P9', Reason.CaptainMultiplier), undefined);
 });
 
@@ -271,61 +263,39 @@ test('קפטן שלא שיחק ואין סגן פעיל — אין מכפיל', 
   assert.equal(s.captainPoints, 0);
 });
 
-test('ציון שלילי לא מוכפל — ההימור מגדיל רווח, לא הפסד', () => {
-  const s = scoreLineup(lineup(),
-    { P9: perf(9, 'FWD', { ownGoals: 2, redCards: 1 }) },
-    { T9: outcome(9, 'L', 0, 3) }, IL_PREMIER);
-  assert.equal(line(s, 'P9', Reason.CaptainMultiplier), undefined);
-  assert.equal(sub(s, 'P9'), -7);   // -4 שערים עצמיים, -3 אדום
-});
-
-test('המכפיל חל גם על בונוס התוצאה (ברירת המחדל)', () => {
-  const s = scoreLineup(lineup(), { P9: perf(9, 'FWD', { goals: 1 }) },
-    { T9: outcome(9, 'W', 1) }, IL_PREMIER);
-  assert.equal(line(s, 'P9', Reason.CaptainMultiplier).points, 16); // (4+4)×2
-});
-
-test("appliesTo='personal' מחריג את בונוס התוצאה", () => {
-  const rules: RuleSet = { ...IL_PREMIER, captain: { ...IL_PREMIER.captain, appliesTo: 'personal' } };
-  const s = scoreLineup(lineup(), { P9: perf(9, 'FWD', { goals: 1 }) },
-    { T9: outcome(9, 'W', 1) }, rules);
-  assert.equal(line(s, 'P9', Reason.CaptainMultiplier).points, 8);  // רק השער ×2
-});
-
 /* =================================================================
    6 · תרחיש מחזור מלא — כל המספרים מחושבים ביד
    ================================================================= */
-test('מחזור מלא: אישי 32 · תוצאה 23 · קפטן 25 · וירטואלי 35 = 115', () => {
-  const lu = lineup({ captain: 9 });
-
+test('מחזור מלא: שחקנים 57 · קבוצות 18 · קפטן 15 · בונוס 5 = 95', () => {
   const performances: Record<string, PlayerPerformance> = {
-    P1:  perf(1, 'GK',  { cleanSheet: true }),
-    P2:  perf(2, 'DEF', { goals: 1 }),
-    P3:  perf(3, 'DEF'),
-    P4:  perf(4, 'DEF', { cleanSheet: true }),
-    P5:  perf(5, 'DEF', { yellowCards: 1 }),
-    P6:  perf(6, 'MID', { assists: 2 }),
-    P7:  perf(7, 'MID', { goals: 1 }),
-    P8:  perf(8, 'MID', { redCards: 1 }),
-    P9:  perf(9, 'FWD', { goals: 2, yellowCards: 1 }),   // הקפטן
-    P10: perf(10, 'FWD', { minutes: 0, played: false }),
-    P11: perf(11, 'FWD', { goals: 1 }),
+    P1:  perf(1, 'GK',  { cleanSheet: true, saves: 4 }),           // 2+4+1 = 7
+    P2:  perf(2, 'DEF', { goals: 1, goalsConceded: 1 }),           // 2+6   = 8
+    P3:  perf(3, 'DEF', { goalsConceded: 2 }),                     // 2-1   = 1
+    P4:  perf(4, 'DEF', { cleanSheet: true,
+                          actions: { clearances: 8, tacklesWon: 2 } }), // 2+4+2 = 8
+    P5:  perf(5, 'DEF', { yellowCards: 1 }),                       // 2-1   = 1
+    P6:  perf(6, 'MID', { assists: 2 }),                           // 2+6   = 8
+    P7:  perf(7, 'MID', { goals: 1 }),                             // 2+5   = 7
+    P8:  perf(8, 'MID', { minutes: 50, redCards: 1 }),             // 1-3   = -2
+    P9:  perf(9, 'FWD', { goals: 2, yellowCards: 1, actions: { star: 1 } }), // 2+8-1+3 = 12
+    P10: perf(10, 'FWD', { minutes: 0, played: false }),           // 0
+    P11: perf(11, 'FWD', { goals: 1, minutes: 70 }), // 2+4 = 6
   };
+  performances.P6.cleanSheet = true;                                // +1 = 9
   const outcomes: Record<string, TeamOutcome> = {
     T1: outcome(1,'W',2), T2: outcome(2,'D',1), T3: outcome(3,'L',0),
     T4: outcome(4,'D',0), T5: outcome(5,'W',3), T6: outcome(6,'W',2),
     T7: outcome(7,'D',1), T8: outcome(8,'L',0), T9: outcome(9,'W',2),
-    T10: outcome(10,'L',0), T11: outcome(11,'W',3),
+    T10: outcome(10,'W',1), T11: outcome(11,'W',3),
   };
+  const s = scoreLineup(lineup({ captain: 9 }), performances, outcomes, IL_PREMIER);
 
-  const s = scoreLineup(lu, performances, outcomes, IL_PREMIER);
-
-  assert.equal(s.personalPoints, 32);
-  assert.equal(s.resultPoints, 23);
-  assert.equal(s.captainPoints, 25);   // חסינות +1, מכפיל +24
-  assert.equal(s.virtualPoints, 35);   // 14 שערי קבוצות -> 7 וירטואליים
-  assert.equal(s.totalPoints, 115);
-  assert.equal(sub(s, 'P9'), 36);      // בסיס 12 ×3
+  assert.equal(s.personalPoints, 7 + 8 + 1 + 8 + 1 + 9 + 7 - 2 + 12 + 0 + 6);
+  assert.equal(s.resultPoints, 3 * 5 + 3, 'T10 ניצחה אבל השחקן לא שיחק');
+  assert.equal(s.captainPoints, 15);   // 12 + 3
+  assert.equal(s.virtualPoints, 5);    // P2, P6, P7, P9, P11
+  assert.equal(s.totalPoints, 57 + 18 + 15 + 5);
+  assert.equal(sub(s, 'P9'), 30);
 });
 
 test('דירוג מטפל בשוויון', () => {

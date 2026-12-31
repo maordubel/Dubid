@@ -37,6 +37,11 @@ function lineup(): Lineup {
   return { lineupId: 'L1', userId: 'U1', gameweekId: 'GW7', formation: '4-3-3', slots };
 }
 
+/** רק מנגנון הפעולות: בלי דקות, קיר ושאר הניקוד (נבדקים ב-scoring.test.ts). */
+const BARE: RuleSet = { ...IL_PREMIER, personal: { ...IL_PREMIER.personal,
+  minutesPlayed: 0, minutes60Plus: 0,
+  defensiveWall: { points: 0, threshold: { GK: 0, DEF: 0, MID: 0, FWD: 0 } } } };
+
 const math = (perfs: any, rules: RuleSet = IL_PREMIER) =>
   scoreLineup(lineup(), perfs, {}, rules, { validate: false });
 
@@ -44,8 +49,8 @@ const sub = (score: any, playerId: string) =>
   score.players.find((p: any) => p.playerId === playerId)!.subtotal;
 
 const withActions = (points: Partial<Record<string, number>>): RuleSet => ({
-  ...IL_PREMIER,
-  personal: { ...IL_PREMIER.personal, actions: points as Record<string, number> },
+  ...BARE,
+  personal: { ...BARE.personal, actions: points as Record<string, number> },
 });
 
 /* ================================================================= */
@@ -54,14 +59,14 @@ test('★ בלי חוקי פעולות — הציון זהה לחלוטין, ג�
   const bare = perf(2, 'DEF', { goals: 1 });
   const rich = perf(2, 'DEF', {
     goals: 1,
-    actions: { tacklesWon: 9, interceptions: 7, clearances: 12, keyPasses: 3 },
+    actions: { tacklesWon: 3, interceptions: 2, clearances: 4, keyPasses: 3 },
   });
 
   const a = math({ P2: bare });
   const b = math({ P2: rich });
 
-  assert.equal(sub(a, 'P2'), 6);
-  assert.equal(sub(b, 'P2'), 6, 'נתונים קיימים אך לא מנוקדים — הציון לא זז');
+  assert.equal(sub(a, 'P2'), 8);
+  assert.equal(sub(b, 'P2'), 8, 'נתונים קיימים אך לא מנוקדים — הציון לא זז');
   assert.equal(a.totalPoints, b.totalPoints);
 });
 
@@ -122,9 +127,9 @@ test('הקפטן מכפיל גם נקודות פעולה', () => {
     { P9: perf(9, 'FWD', { actions: { shotsOnTarget: 4 } }) },
     withActions({ shotsOnTarget: 0.5 }),
   );
-  /* 4 × 0.5 = 2, קפטן ×3 → 6 */
-  assert.equal(s.captainPoints, 4, 'התוספת מעבר לבסיס');
-  assert.equal(s.totalPoints, 6);
+  /* 4 × 0.5 = 2, קפטן ×2 → 4 */
+  assert.equal(s.captainPoints, 2, 'התוספת מעבר לבסיס');
+  assert.equal(s.totalPoints, 4);
 });
 
 test('★ ההצעה המומלצת: מגן עובד מרוויח פחות משער', () => {

@@ -388,7 +388,7 @@ function drawPitch(
     });
   });
 
-  drawLegend(ctx, px + 14, py + ph - 78, d.captainMultiplier ?? 3);
+  drawLegend(ctx, px + 14, py + ph - 78, d.captainMultiplier ?? 2);
 
   return { bottom: py + ph };
 }

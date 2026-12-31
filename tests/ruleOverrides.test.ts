@@ -35,15 +35,15 @@ test('שערים לפי עמדה', () => {
   assert.equal(r.personal.goal.MID, IL_PREMIER.personal.goal.MID, 'לא נגענו במה שלא בוקש');
 });
 
-test('בונוס תוצאה, שער נקי, קפטן, ווירטואלי', () => {
+test('בונוס תוצאה, שער נקי, קפטן, ובונוס DUBID', () => {
   const r = applyOverrides(IL_PREMIER, {
     'result.W': 6, 'cleanSheet.GK': 8,
-    'captain.multiplier': 2, 'virtualGoal.points': 9,
+    'captain.multiplier': 3, 'lineupBonus.points': 9,
   });
   assert.equal(r.resultBonus.W, 6);
   assert.equal(r.personal.cleanSheet.GK, 8);
-  assert.equal(r.captain.multiplier, 2);
-  assert.equal(r.virtualGoal.points, 9);
+  assert.equal(r.captain.multiplier, 3);
+  assert.equal(r.lineupBonus.points, 9);
 });
 
 test('★ מפתח לא מוכר מתעלמים ממנו', () => {
@@ -94,4 +94,23 @@ test('החלה על דוביד 5 עובדת גם היא', () => {
 test('★ אין מפתח כפול ברשימה', () => {
   const keys = RULE_KEYS.map((r) => r.key);
   assert.equal(new Set(keys).size, keys.length);
+});
+
+test('★ סף הבונוס הוא לכל מצב לחוד', () => {
+  const o = { 'lineupBonus.full': 4, 'lineupBonus.five': 3 };
+  assert.equal(applyOverrides(IL_PREMIER, o).lineupBonus.contributors, 4);
+  assert.equal(applyOverrides(DUBID_5X5, o).lineupBonus.contributors, 3);
+  assert.equal(applyOverrides(DUBID_5X5, { 'lineupBonus.full': 4 }).lineupBonus.contributors, 2,
+    'שינוי של דוביד 11 לא נוגע בדוביד 5');
+});
+
+test('קיר הגנתי, כוכב המשחק וספיגות ניתנים לשינוי, והמקור נשאר', () => {
+  const r = applyOverrides(IL_PREMIER, {
+    'defensiveWall.points': 3, 'defensiveWall.DEF': 8, star: 0, 'goalsConceded.GK': 0,
+  });
+  assert.deepEqual(r.personal.defensiveWall, { points: 3, threshold: { GK: 0, DEF: 8, MID: 12, FWD: 12 } });
+  assert.equal(r.personal.star, 0);
+  assert.equal(r.personal.goalsConceded.GK, 0);
+  assert.equal(IL_PREMIER.personal.defensiveWall.threshold.DEF, 10);
+  assert.equal(IL_PREMIER.personal.goalsConceded.GK, -1);
 });

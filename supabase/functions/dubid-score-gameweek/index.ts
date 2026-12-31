@@ -65,11 +65,13 @@ export const Reason = {
    */
   Action: 'action',
   ResultBonus: 'result_bonus',
-  VirtualGoal: 'virtual_goal',
-  /** בונוס בחירה נדירה שהצליחה. מחושב ב-ranking.ts, לא ב-engine.ts. */
-  Differential: 'differential',
+  /** הגיע לסף פעולות ההגנה במשחק. */
+  DefensiveWall: 'defensive_wall',
+  /** הדירוג הגבוה במשחק. */
+  Star: 'star',
+  /** בונוס DUBID — מספיק שחקנים בהרכב הבקיעו או בישלו. */
+  LineupBonus: 'lineup_bonus',
   CaptainMultiplier: 'captain_multiplier',
-  CaptainImmunity: 'captain_immunity',
   CaptainTransferred: 'captain_transferred',
 } as const;
 export type ReasonCode = (typeof Reason)[keyof typeof Reason];
@@ -168,13 +170,8 @@ export interface LineupScore {
   resultPoints: number;
   /** התוספת שנבעה מהקפטן הדובידי */
   captainPoints: number;
-  /** שערי הרכב וירטואליים */
+  /** בונוס DUBID. השם נשאר בגלל העמודה `virtual_points` במסד. */
   virtualPoints: number;
-  /**
-   * בונוס דיפרנציאל. אופציונלי כי הוא נוסף בשלב הדירוג, אחרי שידועות
-   * כל ההגשות — `scoreLineup` לבדו לא יכול לדעת אחוזי בחירה.
-   */
-  differentialPoints?: number;
   totalPoints: number;
 }
 
@@ -223,6 +220,15 @@ export interface PersonalRules {
   goalsConcededPer: number;
   goalsConceded: Record<Position, number>;
   /**
+   * קיר הגנתי: מי שמגיע לסף של פעולות הגנה במשחק מקבל בונוס אחד קבוע.
+   * סף ולא נקודה לפעולה — כך זה הישג שרואים, ולא זרזיף של שברי נקודות.
+   * GK/DEF: חטיפות + יירוטים + הרחקות + חסימות. MID/FWD: גם חילוצי כדור.
+   * סף 0 = כבוי לעמדה.
+   */
+  defensiveWall: { points: number; threshold: Record<Position, number> };
+  /** כוכב המשחק: הדירוג הגבוה במשחק שהסתיים, לפי ספק הנתונים (`actions.star`). */
+  star: number;
+  /**
    * נקודות לכל פעולה מדודה. מפתח → נקודות ליחידה.
    *
    * ★ מפה ולא שדות: הוספת סטטיסטיקה מנוקדת היא שורה בטבלת
@@ -246,7 +252,7 @@ export interface PersonalRules {
 export const ACTION_STATS = [
   'shots', 'shotsOnTarget', 'keyPasses', 'bigChancesCreated',
   'dribblesWon', 'tacklesWon', 'interceptions', 'clearances',
-  'recoveries', 'aerialsWon', 'savesInsideBox',
+  'recoveries', 'aerialsWon', 'savesInsideBox', 'blocks',
 ] as const;
 
 export type ActionStat = (typeof ACTION_STATS)[number];
@@ -279,6 +285,7 @@ export const RECOMMENDED_ACTIONS: Readonly<Record<ActionStat, number>> = {
   recoveries: 0.1,
   aerialsWon: 0.1,
   savesInsideBox: 0.5,
+  blocks: 0.1,
 };
 
 export interface ResultBonusRules {
@@ -289,55 +296,25 @@ export interface ResultBonusRules {
   requireMinutes: number;
 }
 
-export interface VirtualGoalRules {
-  goalsPerVirtual: number;
+/**
+ * בונוס DUBID — "כולם תרמו". מספר השחקנים בהרכב שהבקיעו או בישלו.
+ *
+ * ★ מחליף את "השער הווירטואלי" (כל 2 שערים של כל הקבוצות = 5), שהביא
+ *   46% מהניקוד בדוביד 11 בלי שאף בחירה של המשתמש השפיעה עליו.
+ *   נמדד על 249 הרכבים: 3 תורמים ב-33% מהרכבי 11, 2 תורמים ב-11% מהרכבי 5.
+ */
+export interface LineupBonusRules {
+  contributors: number;
   points: number;
-  /**
-   * 'pooled'   – כל שערי 11 הקבוצות לקופה אחת, חלוקה אחת. שאריות נשמרות.
-   * 'perTeam'  – כל קבוצה לחוד, שאריות נזרקות.
-   * ההבדל הוא ~35 נק׳ מול ~12 נק׳ למחזור ממוצע. זו החלטת איזון מוצר.
-   */
-  aggregation: 'pooled' | 'perTeam';
 }
 
 /**
- * ★ הקפטן הדובידי
- *
- * שלושה מנגנונים, וכל אחד מהם קיים כדי לפתור בעיה אמיתית:
- *
- *  1. multiplier ×3 — הימור גדול. פי 2 זה סטנדרט משעמם; פי 3 הופך את
- *     בחירת הקפטן להחלטה המשמעותית ביותר במחזור.
- *
- *  2. חסינות כרטיסים — הכפלה פי 3 של עונש היא רצחנית. לכן הקפטן חסין
- *     לכרטיסים צהובים כשהוא "הרוויח" את זה: שיחק לפחות X דקות
- *     והקבוצה שלו לא הפסידה. כרטיס אדום אף פעם לא נסלח — אחרת
- *     המשתמשים ילמדו לבחור קפטן אגרסיבי ולא קפטן טוב.
- *
- *  3. העברה לסגן — קפטן שלא ירד למגרש הורס מחזור שלם בגלל מידע
- *     שלמשתמש לא היה בזמן הנעילה. במקרה כזה הכפולה עוברת לסגן.
- *     בלי המנגנון הזה, פי 3 הוא הימור לא הוגן ולא כיף.
- *
- *  applyToNegative=false: אם הציון האישי של הקפטן שלילי, לא מכפילים.
- *  ההימור מגדיל רווח, לא הפסד.
+ * הקפטן: כל הנקודות שלו כפולות, חיוביות ושליליות, כולל תוצאת הקבוצה.
+ * לא ירד למגרש — הכפולה עוברת לסגן. אין חריגים נוספים, בכוונה: חוק
+ * שאפשר לומר במשפט אחד הוא חוק שמשתמש מחשב לבד ומקבל אותו מספר.
  */
 export interface DubidCaptainRules {
   multiplier: number;
-  /**
-   * על מה חל המכפיל:
-   *  'personal'        – רק פעולות אישיות (שערים, בישולים, קלין-שיט).
-   *  'personalAndResult' – גם בונוס התוצאה הקבוצתית (ברירת מחדל).
-   * ברירת המחדל מחזקת את ה-DNA של המשחק: לא מספיק לבחור שחקן טוב,
-   * צריך לבחור שחקן טוב מקבוצה שתנצח.
-   */
-  appliesTo: 'personal' | 'personalAndResult';
-  applyToNegative: boolean;
-  immunity: {
-    yellowCards: boolean;
-    redCards: boolean;
-    minMinutes: number;
-    /** תוצאות שבהן החסינות חלה */
-    requireResultIn: Array<'W' | 'D' | 'L'>;
-  };
   transferToViceIfMinutesBelow: number;
 }
 
@@ -354,72 +331,49 @@ export interface RuleSet {
   leagueCode: string | null;
   personal: PersonalRules;
   resultBonus: ResultBonusRules;
-  virtualGoal: VirtualGoalRules;
+  lineupBonus: LineupBonusRules;
   captain: DubidCaptainRules;
   constraints: ConstraintRules;
 }
 
 /* -------------------------------------------------------------------
-   ערכי הניקוד לפי המפרט שהוגדר למוצר:
-     שער   — שוער/מגן 6 · קשר 5 · חלוץ 4
-     בישול — 3
-     קלין-שיט — 4 (אחיד, דורש 60 דקות)
-     כרטיס — צהוב ‎-1‎ · אדום ‎-3‎
+   ניקוד 2 — ארבעה חלקים, בכל ליגה ובשני המצבים (docs/SCORING.md):
+     השחקן · הקבוצה שלו · הקפטן ×2 · בונוס DUBID
+   הטבלה האישית היא התקן שאוהדי פנטזי כבר מכירים.
    ------------------------------------------------------------------- */
-const GOAL: Record<Position, number> = { GK: 6, DEF: 6, MID: 5, FWD: 4 };
-const CLEAN: Record<Position, number> = { GK: 4, DEF: 4, MID: 4, FWD: 4 };
-const CONCEDED: Record<Position, number> = { GK: 0, DEF: 0, MID: 0, FWD: 0 };
+const GOAL: Record<Position, number> = { GK: 10, DEF: 6, MID: 5, FWD: 4 };
+const CLEAN: Record<Position, number> = { GK: 4, DEF: 4, MID: 1, FWD: 0 };
+const CONCEDED: Record<Position, number> = { GK: -1, DEF: -1, MID: 0, FWD: 0 };
 
-/** ליגת העל הישראלית — ברירת המחדל של המוצר. */
+/** ברירת המחדל של המוצר, לכל ארבע הליגות. */
 export const IL_PREMIER: RuleSet = {
-  version: 1,
+  version: 2,
   leagueCode: 'IL_PREMIER',
   personal: {
     goal: GOAL,
     assist: 3,
     cleanSheet: CLEAN,
     cleanSheetMinMinutes: 60,
-
-    // ★ אין נקודות על עצם ההשתתפות — לפי המפרט.
-    //   שימו לב לתוצאה: מגן ששיחק 90 דקות בלי קלין-שיט ובלי שער מקבל 0.
-    //   אם תרצו "נקודות הופעה" (סטנדרט מקובל בפנטזי, מרכך את המזל):
-    //   minutesPlayed: 1, minutes60Plus: 2  — שינוי של שורה אחת.
-    minutesPlayed: 0,
-    minutes60Plus: 0,
-
+    minutesPlayed: 1,
+    minutes60Plus: 2,
     yellowCard: -1,
     redCard: -3,
-
-    // תוספת מעבר למפרט: שער עצמי. אפשר לאפס אם לא רוצים.
     ownGoal: -2,
-
-    // מנוטרלים כברירת מחדל כדי להיצמד למפרט. השדות קיימים —
-    // הדלקה = שינוי ערך, לא שינוי קוד.
     savesPer: 3,
-    savesPoints: 0,
-    penaltySaved: 0,
-    penaltyMissed: 0,
+    savesPoints: 1,
+    penaltySaved: 5,
+    penaltyMissed: -2,
     goalsConcededPer: 2,
     goalsConceded: CONCEDED,
-
-    // ★ ריק = אף פעולה אינה מנוקדת. ראו RECOMMENDED_ACTIONS.
+    defensiveWall: { points: 2, threshold: { GK: 0, DEF: 10, MID: 12, FWD: 12 } },
+    star: 3,
+    // ★ ריק = אין נקודה לפעולה בודדת. ראו RECOMMENDED_ACTIONS.
     actions: {},
   },
-  resultBonus: { W: 4, D: 1, L: 0, requireMinutes: 0 },
-  // סכימת שערי כל 11 הקבוצות לקופה אחת; כל 2 שערים = שער וירטואלי של 5 נק׳.
-  virtualGoal: { goalsPerVirtual: 2, points: 5, aggregation: 'pooled' },
-  captain: {
-    multiplier: 3,
-    appliesTo: 'personalAndResult',
-    applyToNegative: false,
-    immunity: {
-      yellowCards: true,
-      redCards: false,
-      minMinutes: 60,
-      requireResultIn: ['W', 'D'],
-    },
-    transferToViceIfMinutesBelow: 1,
-  },
+  // כמו בטבלה: ניצחון 3, תיקו 1 — רק למי ששיחק.
+  resultBonus: { W: 3, D: 1, L: 0, requireMinutes: 1 },
+  lineupBonus: { contributors: 3, points: 5 },
+  captain: { multiplier: 2, transferToViceIfMinutesBelow: 1 },
   constraints: {
     lineupSize: 11,
     maxPlayersPerTeam: 1,
@@ -436,8 +390,7 @@ export const IL_PREMIER: RuleSet = {
 export const EN_PREMIER: RuleSet = {
   ...IL_PREMIER,
   leagueCode: 'EN_PL',
-  virtualGoal: { goalsPerVirtual: 3, points: 6, aggregation: 'perTeam' },
-  captain: { ...IL_PREMIER.captain, multiplier: 2 },
+  lineupBonus: { contributors: 4, points: 5 },
   constraints: {
     ...IL_PREMIER.constraints,
     lineupSize: 15,
@@ -455,7 +408,8 @@ export const EN_PREMIER: RuleSet = {
  */
 export const DUBID_5X5: RuleSet = {
   ...IL_PREMIER,
-  version: 1,
+  // חמישה שחקנים: שני תורמים הם כבר הישג (11% מההרכבים).
+  lineupBonus: { contributors: 2, points: 5 },
   constraints: {
     ...IL_PREMIER.constraints,
     lineupSize: 5,
@@ -483,12 +437,8 @@ export function ruleSetFromJson(
       actions: { ...base.personal.actions, ...((data.personal as any)?.actions ?? {}) },
     },
     resultBonus: { ...base.resultBonus, ...(data.resultBonus ?? {}) },
-    virtualGoal: { ...base.virtualGoal, ...(data.virtualGoal ?? {}) },
-    captain: {
-      ...base.captain,
-      ...(data.captain ?? {}),
-      immunity: { ...base.captain.immunity, ...(data.captain?.immunity ?? {}) },
-    },
+    lineupBonus: { ...base.lineupBonus, ...(data.lineupBonus ?? {}) },
+    captain: { ...base.captain, ...(data.captain ?? {}) },
     constraints: { ...base.constraints, ...(data.constraints ?? {}) },
   } as RuleSet;
 }
@@ -831,11 +781,11 @@ export function teamBlock(lineup: Lineup, teamId: string, rules: RuleSet): TeamB
  * זה מה שמאפשר להריץ אותו גם בדפדפן (תצוגה חיה) וגם ב-Edge Function
  * (החישוב הרשמי) בלי סיכון לפער בין המספרים.
  *
- * ארבעת רכיבי הניקוד:
- *   1. ציון אישי       — פעולות השחקן, משוקללות לפי עמדה
- *   2. בונוס תוצאה     — ניצחון הקבוצה האמיתית +4 / תיקו +1
- *   3. שער וירטואלי    — כל 2 שערים של קבוצות ההרכב = +5
- *   4. הקפטן הדובידי   — ×3, חסינות כרטיסים, והעברה לסגן
+ * ארבעת חלקי הניקוד (docs/SCORING.md):
+ *   1. השחקן       — דקות, שערים, בישולים, הגנה, כוכב המשחק, כרטיסים
+ *   2. הקבוצה שלו  — ניצחון 3 / תיקו 1, אם הוא שיחק
+ *   3. הקפטן       — כל הנקודות שלו ×2, או של הסגן אם הקפטן לא שיחק
+ *   4. בונוס DUBID — מספיק שחקנים שונים שהבקיעו או בישלו
  */
 
 const sum = (lines: ScoreLine[]) => lines.reduce((a, l) => a + l.points, 0);
@@ -867,20 +817,17 @@ export function scoreLineup(
     scorePlayer(slot, perf.get(slot.playerId), out.get(slot.teamId), rules),
   );
 
-  // --- 4. הקפטן הדובידי (משנה את השחקן הרלוונטי במקום) ---
-  applyDubidCaptain(xi, players, perf, out, rules);
+  // --- 3. הקפטן הדובידי (משנה את השחקן הרלוונטי במקום) ---
+  applyDubidCaptain(xi, players, perf, rules);
 
-  // --- 3. שערי הרכב וירטואליים ---
-  const bonusLines = virtualGoals(xi, out, rules);
+  // --- 4. בונוס DUBID ---
+  const bonusLines = lineupBonus(xi, perf, rules);
 
   const allPlayerLines = players.flatMap((p) => p.lines);
   const byReason = (...codes: string[]) =>
     round2(sum(allPlayerLines.filter((l) => codes.includes(l.reason))));
 
-  const captainPoints = byReason(
-    Reason.CaptainMultiplier,
-    Reason.CaptainImmunity,
-  );
+  const captainPoints = byReason(Reason.CaptainMultiplier);
   const resultPoints = byReason(Reason.ResultBonus);
   const personalPoints = round2(
     sum(
@@ -888,7 +835,6 @@ export function scoreLineup(
         (l) =>
           l.reason !== Reason.ResultBonus &&
           l.reason !== Reason.CaptainMultiplier &&
-          l.reason !== Reason.CaptainImmunity &&
           l.reason !== Reason.CaptainTransferred,
       ),
     ),
@@ -942,6 +888,15 @@ function scorePlayer(
     if (perf.cleanSheet && perf.minutes >= p.cleanSheetMinMinutes) {
       add(Reason.CleanSheet, p.cleanSheet[pos]);
     }
+    /* ── קיר הגנתי וכוכב המשחק ── */
+    const wall = p.defensiveWall;
+    const need = wall.threshold[pos];
+    if (need > 0) {
+      const n = defensiveActions(perf, pos);
+      if (n >= need) add(Reason.DefensiveWall, wall.points, n, { threshold: need });
+    }
+    if (perf.actions?.star) add(Reason.Star, p.star * perf.actions.star);
+
     /* ── פעולות מדודות ──────────────────────────────────────
        ★ שורה נפרדת לכל סטטיסטיקה, ולא סכום אחד. הבריף דורש
          שהמשתמש יבין **למה** — "3 נקודות" אינו הסבר, "6 חטיפות ·
@@ -998,15 +953,21 @@ function scorePlayer(
   };
 }
 
+/** מגן: חטיפות, יירוטים, הרחקות, חסימות. קשר וחלוץ: גם חילוצי כדור. */
+export function defensiveActions(perf: PlayerPerformance, pos: LineupSlot['position']): number {
+  const a = perf.actions ?? {};
+  const n = (a.tacklesWon ?? 0) + (a.interceptions ?? 0) + (a.clearances ?? 0) + (a.blocks ?? 0);
+  return pos === 'MID' || pos === 'FWD' ? n + (a.recoveries ?? 0) : n;
+}
+
 /* =================================================================== */
-/* 4 · ★ הקפטן הדובידי                                                  */
+/* 3 · ★ הקפטן הדובידי                                                  */
 /* =================================================================== */
 
 function applyDubidCaptain(
   xi: LineupSlot[],
   players: PlayerScore[],
   perf: Map<string, PlayerPerformance>,
-  outcomes: Map<string, TeamOutcome>,
   rules: RuleSet,
 ): void {
   const c = rules.captain;
@@ -1042,109 +1003,38 @@ function applyDubidCaptain(
     target.isCaptain = true;
   }
 
-  // -- שלב ב׳: חסינות כרטיסים ---------------------------------------
-  const result = outcomes.get(target.teamId)?.result;
-  const minutes = perf.get(target.playerId)?.minutes ?? 0;
-  const immunityEarned =
-    minutes >= c.immunity.minMinutes &&
-    (result === undefined || c.immunity.requireResultIn.includes(result));
-
-  if (immunityEarned) {
-    const forgiven: string[] = [];
-    if (c.immunity.yellowCards) forgiven.push(Reason.Yellow);
-    if (c.immunity.redCards) forgiven.push(Reason.Red);
-
-    const penalty = sum(target.lines.filter((l) => forgiven.includes(l.reason)));
-    if (penalty < 0) {
-      // הקו המקורי נשאר בפירוט (המשתמש רוצה לראות שהיה כרטיס),
-      // והזיכוי מופיע לידו כשורה נפרדת. שקיפות > קיצור.
-      target.lines.push({
-        reason: Reason.CaptainImmunity,
-        points: round2(-penalty),
-        playerId: target.playerId,
-        meta: { forgiven, minutes, result },
-      });
-    }
-  }
-
-  // -- שלב ג׳: המכפיל -----------------------------------------------
-  const multiplied = target.lines.filter((l) =>
-    c.appliesTo === 'personalAndResult'
-      ? l.reason !== Reason.CaptainMultiplier && l.reason !== Reason.CaptainTransferred
-      : l.reason !== Reason.ResultBonus &&
-        l.reason !== Reason.CaptainMultiplier &&
-        l.reason !== Reason.CaptainTransferred,
-  );
-  const base = round2(sum(multiplied));
-
-  if (base > 0 || (c.applyToNegative && base !== 0)) {
-    const extra = round2(base * (c.multiplier - 1));
-    if (extra !== 0) {
-      target.lines.push({
-        reason: Reason.CaptainMultiplier,
-        points: extra,
-        playerId: target.playerId,
-        meta: { multiplier: c.multiplier, base, appliesTo: c.appliesTo },
-      });
-    }
+  // -- שלב ב׳: המכפיל — על הכול, חיובי ושלילי ---------------------
+  const base = round2(sum(target.lines));
+  const extra = round2(base * (c.multiplier - 1));
+  if (extra !== 0) {
+    target.lines.push({
+      reason: Reason.CaptainMultiplier,
+      points: extra,
+      playerId: target.playerId,
+      meta: { multiplier: c.multiplier, base },
+    });
   }
 
   target.subtotal = round2(sum(target.lines));
 }
 
 /* =================================================================== */
-/* 3 · שערי הרכב וירטואליים                                             */
+/* 4 · בונוס DUBID                                                      */
 /* =================================================================== */
 
-function virtualGoals(
+function lineupBonus(
   xi: LineupSlot[],
-  outcomes: Map<string, TeamOutcome>,
+  perf: Map<string, PlayerPerformance>,
   rules: RuleSet,
 ): ScoreLine[] {
-  const v = rules.virtualGoal;
-  if (v.goalsPerVirtual <= 0) return [];
-
-  // קבוצות ייחודיות: גם אם ליגה עתידית תאפשר 2 מאותה קבוצה,
-  // השערים שלה לא ייספרו פעמיים.
-  const teamGoals = new Map<string, number>();
-  for (const slot of xi) {
-    const o = outcomes.get(slot.teamId);
-    if (o) teamGoals.set(slot.teamId, o.goalsFor);
-  }
-  if (teamGoals.size === 0) return [];
-
-  if (v.aggregation === 'perTeam') {
-    const lines: ScoreLine[] = [];
-    for (const [teamId, goals] of [...teamGoals].sort()) {
-      const count = Math.floor(goals / v.goalsPerVirtual);
-      if (count > 0) {
-        lines.push({
-          reason: Reason.VirtualGoal,
-          points: round2(v.points * count),
-          count,
-          teamId,
-          meta: { teamGoals: goals },
-        });
-      }
-    }
-    return lines;
-  }
-
-  const total = [...teamGoals.values()].reduce((a, b) => a + b, 0);
-  const count = Math.floor(total / v.goalsPerVirtual);
-  if (count === 0) return [];
-  return [
-    {
-      reason: Reason.VirtualGoal,
-      points: round2(v.points * count),
-      count,
-      meta: {
-        teamGoalsTotal: total,
-        remainder: total % v.goalsPerVirtual,
-        perTeam: Object.fromEntries(teamGoals),
-      },
-    },
-  ];
+  const b = rules.lineupBonus;
+  if (b.contributors <= 0 || b.points === 0) return [];
+  const n = xi.filter((s) => {
+    const p = perf.get(s.playerId);
+    return !!p && p.played && (p.goals > 0 || p.assists > 0);
+  }).length;
+  if (n < b.contributors) return [];
+  return [{ reason: Reason.LineupBonus, points: b.points, count: n, meta: { needed: b.contributors } }];
 }
 
 /* =================================================================== */
@@ -1271,9 +1161,8 @@ export function buildInputs(
  *
  * ★ למה זה קובץ נפרד מ-engine.ts
  *
- * `scoreLineup` הוא פונקציה של הרכב **אחד**. הוא לא יכול לדעת מה
- * אחוז הבחירה של שחקן, כי זה תלוי בכל שאר המשתתפים. דירוג ובונוס
- * דיפרנציאל הם תמיד פעולה על *קבוצת* הגשות — ולכן הם כאן, ולא שם.
+ * `scoreLineup` הוא פונקציה של הרכב **אחד**. דירוג הוא תמיד פעולה
+ * על *קבוצת* הגשות — ולכן הוא כאן, ולא שם.
  *
  * ★ אין אקראיות. בשום מקום.
  *
@@ -1281,124 +1170,6 @@ export function buildInputs(
  * שרת. `Math.random()` לא מופיע בקובץ הזה, וגם `Date.now()` לא —
  * חותמת ההגשה מגיעה מהנתונים, לא מהשעון של המכונה שמריצה.
  */
-
-/* =================================================================== */
-/* בונוס דיפרנציאל                                                     */
-/* =================================================================== */
-
-/**
- * ★ העיקרון: בחירה נדירה **+ ביצוע טוב** = תגמול.
- *
- * הברִיף מדגיש את זה במפורש, וזה לא ניסוח יפה אלא הגנה מפני ניצול:
- * בלי דרישת הביצוע, המשחק האופטימלי הוא לבחור את השחקן הכי אנונימי
- * בליגה ולקטוף בונוס על כלום. עם הדרישה, דיפרנציאל הוא הימור אמיתי:
- * מי שמצא שחקן זול שהתפוצץ מקבל יתרון — ומי שירה באפלה לא מקבל דבר.
- */
-export interface DifferentialRules {
-  enabled: boolean;
-  /**
-   * מדרגות נדירות. הראשונה שמתאימה זוכה. `maxSelectionPct` הוא
-   * אחוז המשתתפים *באותו מצב משחק* שבחרו בשחקן.
-   */
-  tiers: ReadonlyArray<{ maxSelectionPct: number; points: number }>;
-  /** מתחת לזה השחקן פשוט לא הופיע. אין בונוס על נדירות בלבד. */
-  minPlayerPoints: number;
-  /** תקרה להרכב. מונע מחזור שבו דיפרנציאל מכריע יותר מכדורגל. */
-  maxPerLineup: number;
-  /**
-   * מתחת לכמות הגשות כזו אחוזי הבחירה חסרי משמעות (3 משתתפים =
-   * כל שחקן הוא 33%). במקרה כזה הבונוס כבוי לגמרי, ולא "בערך".
-   */
-  minEntriesForStats: number;
-}
-
-export const DEFAULT_DIFFERENTIAL: DifferentialRules = {
-  enabled: true,
-  tiers: [
-    { maxSelectionPct: 5, points: 3 },
-    { maxSelectionPct: 10, points: 2 },
-    { maxSelectionPct: 20, points: 1 },
-  ],
-  minPlayerPoints: 5,
-  maxPerLineup: 6,
-  minEntriesForStats: 20,
-};
-
-/** כמה מההגשות בחרו בכל שחקן. */
-export function selectionRates(
-  lineups: ReadonlyArray<{ playerIds: readonly string[] }>,
-): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const l of lineups) {
-    // Set: שחקן שמופיע פעמיים בהרכב לא ינפח את הסטטיסטיקה.
-    for (const id of new Set(l.playerIds)) {
-      counts.set(id, (counts.get(id) ?? 0) + 1);
-    }
-  }
-  const total = lineups.length;
-  const rates = new Map<string, number>();
-  if (total === 0) return rates;
-  for (const [id, n] of counts) rates.set(id, (n / total) * 100);
-  return rates;
-}
-
-/**
- * מוסיף שורות דיפרנציאל לציון קיים ומחזיר ציון חדש.
- * לא משנה את הקלט — אותה גישה כמו בשאר המנוע.
- */
-export function applyDifferential(
-  score: LineupScore,
-  rates: Map<string, number>,
-  entryCount: number,
-  rules: DifferentialRules = DEFAULT_DIFFERENTIAL,
-): LineupScore {
-  if (!rules.enabled || entryCount < rules.minEntriesForStats) return score;
-
-  // מיון יורד לפי תרומת השחקן: אם התקרה נוגסת, היא נוגסת מלמטה.
-  // כך התקרה חותכת את הבונוסים הפחות משמעותיים ולא את המשמעותי ביותר.
-  const candidates = [...score.players]
-    .map((p) => {
-      const pct = rates.get(p.playerId);
-      if (pct === undefined || p.subtotal < rules.minPlayerPoints) return null;
-      const tier = rules.tiers.find((t) => pct <= t.maxSelectionPct);
-      return tier ? { player: p, pct, points: tier.points } : null;
-    })
-    .filter((x): x is NonNullable<typeof x> => x !== null)
-    .sort((a, b) =>
-      b.points - a.points ||
-      b.player.subtotal - a.player.subtotal ||
-      // שובר שוויון אחרון וקבוע: מזהה שחקן. אף פעם לא סדר מקרי.
-      a.player.playerId.localeCompare(b.player.playerId),
-    );
-
-  let budget = rules.maxPerLineup;
-  const players = score.players.map((p) => ({ ...p, lines: [...p.lines] }));
-  let added = 0;
-
-  for (const c of candidates) {
-    if (budget <= 0) break;
-    const points = Math.min(c.points, budget);
-    budget -= points;
-    added += points;
-    const target = players.find((p) => p.playerId === c.player.playerId)!;
-    const line: ScoreLine = {
-      reason: Reason.Differential,
-      points,
-      playerId: c.player.playerId,
-      // ה-meta הוא מה שה-UI מציג: "רק 6% בחרו בו".
-      meta: { selectionPct: Math.round(c.pct * 10) / 10, capped: points < c.points },
-    };
-    target.lines.push(line);
-    target.subtotal = round2(target.subtotal + points);
-  }
-
-  return {
-    ...score,
-    players,
-    differentialPoints: round2(added),
-    totalPoints: round2(score.totalPoints + added),
-  };
-}
 
 /* =================================================================== */
 /* שוברי שוויון                                                        */
@@ -1409,12 +1180,10 @@ export function applyDifferential(
  *
  *   1. ניקוד כולל
  *   2. ביצועי הקפטן
- *   3. נקודות דיפרנציאל
- *   4. שערים של שחקני ההרכב
- *   5. בישולים של שחקני ההרכב
- *   6. תרומת קלין-שיט
- *   7. שאר התרומה האישית המאומתת
- *   8. חותמת ההגשה הרשמית — מוקדם יותר מנצח
+ *   3. שערים של שחקני ההרכב
+ *   4. בישולים של שחקני ההרכב
+ *   5. שערים נקיים
+ *   6. חותמת ההגשה הרשמית — מוקדם יותר מנצח
  *
  * ★ שוברי שוויון לא מייצרים נקודות. הם רק קובעים סדר.
  *   הניקוד שמוצג למשתמש לא משתנה בגללם, אף פעם.
@@ -1422,11 +1191,9 @@ export function applyDifferential(
 export interface TieBreakVector {
   totalPoints: number;
   captainPoints: number;
-  differentialPoints: number;
   goals: number;
   assists: number;
   cleanSheets: number;
-  otherPersonal: number;
   /** מספר: מוקדם יותר = קטן יותר. נגזר מהחותמת, לא מהשעון. */
   submittedAtMs: number;
 }
@@ -1441,19 +1208,9 @@ export function tieBreakVector(score: LineupScore, submittedAt: string): TieBrea
   return {
     totalPoints: score.totalPoints,
     captainPoints: score.captainPoints,
-    differentialPoints: score.differentialPoints ?? 0,
     goals: countOf(Reason.Goal),
     assists: countOf(Reason.Assist),
     cleanSheets: countOf(Reason.CleanSheet),
-    otherPersonal: round2(
-      lines
-        .filter((l) =>
-          l.reason === Reason.Saves ||
-          l.reason === Reason.PenaltySaved ||
-          l.reason === Reason.Minutes,
-        )
-        .reduce((a, l) => a + l.points, 0),
-    ),
     // חותמת לא תקינה לא מזכה ביתרון: היא נדחקת לסוף התור.
     submittedAtMs: Number.isFinite(parsed) ? parsed : Number.MAX_SAFE_INTEGER,
   };
@@ -1463,11 +1220,9 @@ export function tieBreakVector(score: LineupScore, submittedAt: string): TieBrea
 const COMPARATORS: ReadonlyArray<(v: TieBreakVector) => number> = [
   (v) => v.totalPoints,
   (v) => v.captainPoints,
-  (v) => v.differentialPoints,
   (v) => v.goals,
   (v) => v.assists,
   (v) => v.cleanSheets,
-  (v) => v.otherPersonal,
   (v) => -v.submittedAtMs, // מוקדם יותר = טוב יותר
 ];
 
@@ -1490,18 +1245,18 @@ export interface RankedEntry<T> {
 }
 
 export type TieBreakStage =
-  | 'total' | 'captain' | 'differential' | 'goals'
-  | 'assists' | 'clean_sheets' | 'other' | 'submitted_at';
+  | 'total' | 'captain' | 'goals'
+  | 'assists' | 'clean_sheets' | 'submitted_at';
 
 const STAGES: readonly TieBreakStage[] = [
-  'total', 'captain', 'differential', 'goals',
-  'assists', 'clean_sheets', 'other', 'submitted_at',
+  'total', 'captain', 'goals',
+  'assists', 'clean_sheets', 'submitted_at',
 ];
 
 /**
  * מדרג רשימת הגשות.
  *
- * שוויון אמיתי (כל שמונת השלבים זהים) מקבל את אותו מקום — לא מקום
+ * שוויון אמיתי (כל השלבים זהים) מקבל את אותו מקום — לא מקום
  * שרירותי. `tied: true` מאפשר ל-UI להציג "מקום 7 (שווה)" בכנות.
  */
 export function rankEntries<T>(
@@ -1606,7 +1361,7 @@ const POSITIONS: Position[] = ['GK', 'DEF', 'MID', 'FWD'];
 export const RULE_KEYS: Array<{
   key: string;
   label: string;
-  group: 'אישי' | 'עונשים' | 'שוער' | 'תוצאה' | 'קפטן' | 'וירטואלי';
+  group: 'אישי' | 'עונשים' | 'שוער' | 'תוצאה' | 'קפטן' | 'בונוס DUBID';
   hint?: string;
 }> = [
   { key: 'goal.GK',  label: 'שער · שוער',  group: 'אישי' },
@@ -1615,8 +1370,17 @@ export const RULE_KEYS: Array<{
   { key: 'goal.FWD', label: 'שער · חלוץ',  group: 'אישי' },
   { key: 'assist',   label: 'בישול',       group: 'אישי' },
   { key: 'minutesPlayed', label: 'הופעה', group: 'אישי',
-    hint: 'נקודות על עצם הכניסה למגרש. 0 = כבוי.' },
+    hint: 'עד 60 דקות. 0 = כבוי.' },
   { key: 'minutes60Plus', label: 'מעל 60 דקות', group: 'אישי' },
+
+  { key: 'star', label: 'כוכב המשחק', group: 'אישי',
+    hint: 'הדירוג הגבוה במשחק לפי ספק הנתונים. 0 = כבוי.' },
+  { key: 'defensiveWall.points', label: 'קיר הגנתי · נקודות', group: 'אישי' },
+  { key: 'defensiveWall.DEF', label: 'קיר הגנתי · סף מגן', group: 'אישי',
+    hint: 'חטיפות + יירוטים + הרחקות + חסימות. 0 = כבוי.' },
+  { key: 'defensiveWall.MID', label: 'קיר הגנתי · סף קשר', group: 'אישי',
+    hint: 'כולל חילוצי כדור. 0 = כבוי.' },
+  { key: 'defensiveWall.FWD', label: 'קיר הגנתי · סף חלוץ', group: 'אישי' },
 
   { key: 'yellowCard', label: 'כרטיס צהוב', group: 'עונשים' },
   { key: 'redCard',    label: 'כרטיס אדום', group: 'עונשים' },
@@ -1625,6 +1389,9 @@ export const RULE_KEYS: Array<{
   { key: 'cleanSheet.GK',  label: 'שער נקי · שוער', group: 'שוער' },
   { key: 'cleanSheet.DEF', label: 'שער נקי · מגן',  group: 'שוער' },
   { key: 'cleanSheet.MID', label: 'שער נקי · קשר',  group: 'שוער' },
+  { key: 'cleanSheet.FWD', label: 'שער נקי · חלוץ', group: 'שוער' },
+  { key: 'goalsConceded.GK',  label: 'ספיגות · שוער', group: 'עונשים', hint: 'לכל שני שערים.' },
+  { key: 'goalsConceded.DEF', label: 'ספיגות · מגן',  group: 'עונשים', hint: 'לכל שני שערים.' },
   { key: 'savesPoints',    label: 'הצלות',          group: 'שוער',
     hint: 'נקודות לכל שלוש הצלות. 0 = כבוי.' },
   { key: 'penaltySaved',   label: 'עצירת פנדל',     group: 'שוער' },
@@ -1635,11 +1402,15 @@ export const RULE_KEYS: Array<{
   { key: 'result.L', label: 'הפסד',          group: 'תוצאה' },
 
   { key: 'captain.multiplier', label: 'מכפיל הקפטן', group: 'קפטן',
-    hint: '★ שינוי כאן משנה את כל אופי המשחק. פי 3 הוא האיזון הנוכחי.' },
+    hint: '★ שינוי כאן משנה את כל אופי המשחק. פי 2 הוא האיזון הנוכחי.' },
 
-  { key: 'virtualGoal.points', label: 'שער וירטואלי', group: 'וירטואלי' },
-  { key: 'virtualGoal.goalsPerVirtual', label: 'שערים לכל וירטואלי', group: 'וירטואלי' },
+  { key: 'lineupBonus.points', label: 'בונוס DUBID · נקודות', group: 'בונוס DUBID' },
+  { key: 'lineupBonus.full', label: 'כמה תורמים · דוביד 11', group: 'בונוס DUBID',
+    hint: 'שחקנים שהבקיעו או בישלו. 0 = כבוי.' },
+  { key: 'lineupBonus.five', label: 'כמה תורמים · דוביד 5', group: 'בונוס DUBID' },
 ];
+
+const isFive = (r: RuleSet) => r.constraints.lineupSize === DUBID_5X5.constraints.lineupSize;
 
 const ALLOWED = new Set(RULE_KEYS.map((r) => r.key));
 
@@ -1656,8 +1427,16 @@ export function readRule(rules: RuleSet, key: string): number | undefined {
     return rules.resultBonus[tail as 'W' | 'D' | 'L'];
   }
   if (head === 'captain' && tail === 'multiplier') return rules.captain.multiplier;
-  if (head === 'virtualGoal' && tail) {
-    return rules.virtualGoal[tail as 'points' | 'goalsPerVirtual'];
+  if (head === 'goalsConceded' && tail) return rules.personal.goalsConceded[tail as Position];
+  if (head === 'defensiveWall' && tail) {
+    const w = rules.personal.defensiveWall;
+    return tail === 'points' ? w.points : w.threshold[tail as Position];
+  }
+  if (head === 'lineupBonus' && tail) {
+    if (tail === 'points') return rules.lineupBonus.points;
+    /* הסף הוא לכל מצב לחוד; במצב השני מציגים את ברירת המחדל שלו. */
+    if ((tail === 'five') === isFive(rules)) return rules.lineupBonus.contributors;
+    return (tail === 'five' ? DUBID_5X5 : IL_PREMIER).lineupBonus.contributors;
   }
   if (!tail) {
     const v = (rules.personal as unknown as Record<string, unknown>)[head];
@@ -1684,10 +1463,14 @@ export function applyOverrides(rules: RuleSet, overrides: RuleOverrides): RuleSe
       goal: { ...rules.personal.goal },
       cleanSheet: { ...rules.personal.cleanSheet },
       goalsConceded: { ...rules.personal.goalsConceded },
+      defensiveWall: {
+        ...rules.personal.defensiveWall,
+        threshold: { ...rules.personal.defensiveWall.threshold },
+      },
     },
     resultBonus: { ...rules.resultBonus },
-    virtualGoal: { ...rules.virtualGoal },
-    captain: { ...rules.captain, immunity: { ...rules.captain.immunity } },
+    lineupBonus: { ...rules.lineupBonus },
+    captain: { ...rules.captain },
     constraints: rules.constraints,
     /* ★ הגרסה עולה. היא נכתבת לתוך כל `LineupScore`, ולכן שתי
        תוצאות שחושבו תחת איזון שונה לא נראות זהות בהיסטוריה. */
@@ -1709,10 +1492,16 @@ export function applyOverrides(rules: RuleSet, overrides: RuleOverrides): RuleSe
       /* ★ מכפיל שלילי או אפס הופך את הקפטן לעונש. הטווח נאכף
          גם בשרת, אבל מספר אחד שחומק מפיל מחזור שלם. */
       next.captain.multiplier = Math.max(1, value);
-    } else if (head === 'virtualGoal' && tail === 'points') {
-      next.virtualGoal.points = value;
-    } else if (head === 'virtualGoal' && tail === 'goalsPerVirtual') {
-      next.virtualGoal.goalsPerVirtual = Math.max(1, Math.round(value));
+    } else if (head === 'goalsConceded' && POSITIONS.includes(tail as Position)) {
+      next.personal.goalsConceded[tail as Position] = value;
+    } else if (head === 'defensiveWall' && tail === 'points') {
+      next.personal.defensiveWall.points = value;
+    } else if (head === 'defensiveWall' && POSITIONS.includes(tail as Position)) {
+      next.personal.defensiveWall.threshold[tail as Position] = Math.max(0, Math.round(value));
+    } else if (head === 'lineupBonus' && tail === 'points') {
+      next.lineupBonus.points = value;
+    } else if (head === 'lineupBonus' && (tail === 'five') === isFive(rules)) {
+      next.lineupBonus.contributors = Math.max(0, Math.round(value));
     } else if (!tail) {
       (next.personal as unknown as Record<string, number>)[head] = value;
     }
@@ -1917,7 +1706,7 @@ Deno.serve(async (req) => {
   const rulesFor = {
     full: applyOverrides(base, overrides),
     five: applyOverrides(
-      { ...DUBID_5X5, ...base, constraints: DUBID_5X5.constraints },
+      { ...base, lineupBonus: DUBID_5X5.lineupBonus, constraints: DUBID_5X5.constraints },
       overrides,
     ),
   } as const;
@@ -2006,35 +1795,21 @@ Deno.serve(async (req) => {
     }
   }
 
-  /* -------- 4. דיפרנציאל, דירוג, כתיבה -------- */
+  /* -------- 4. דירוג וכתיבה -------- */
 
   /* ★ כל מצב מדורג בנפרד, ואין דרך אחרת.
      דוביד 5 ודוביד 11 הם שתי תחרויות, לא אחת: הרכב של חמישה
      לעולם לא יגיע לניקוד של אחת־עשרה, ודירוג משותף היה הופך
-     את דוביד 5 לתחתית קבועה של הטבלה.
-
-     וגם בונוס הנדירות: "אחוז מהמשתתפים שבחרו את השחקן" הוא
-     מספר חסר משמעות אם המונה סופר משתתפים ממשחק אחר. שני
-     המצבים בוחרים מאותו מאגר שחקנים, ולכן בלי ההפרדה כל שחקן
-     בדוביד 5 היה נראה "נדיר" רק כי רוב המשתתפים משחקים 11. */
+     את דוביד 5 לתחתית קבועה של הטבלה. */
   const byMode = new Map<'five' | 'full', Scored[]>();
   for (const s of scores) {
     const list = byMode.get(s.mode);
     if (list) list.push(s); else byMode.set(s.mode, [s]);
   }
 
-  const ranked = [...byMode.values()].flatMap((group) => {
-    const rates = selectionRates(
-      group.map((s) => ({ playerIds: s.lineup.slots.map((x) => x.playerId) })),
-    );
-    const withDifferential = group.map((s) => ({
-      ...s,
-      score: applyDifferential(s.score, rates, group.length),
-    }));
-    return rankEntries(
-      withDifferential.map((s) => ({ entry: s, score: s.score, submittedAt: s.submittedAt })),
-    );
-  });
+  const ranked = [...byMode.values()].flatMap((group) => rankEntries(
+    group.map((s) => ({ entry: s, score: s.score, submittedAt: s.submittedAt })),
+  ));
 
   const rows = ranked.map(({ rank, tied, brokenBy, entry }) => ({
     lineup_id: entry.score.lineupId,
@@ -2043,7 +1818,8 @@ Deno.serve(async (req) => {
     result_points: entry.score.resultPoints,
     captain_points: entry.score.captainPoints,
     virtual_points: entry.score.virtualPoints,
-    differential_points: entry.score.differentialPoints ?? 0,
+    /* ניקוד 2 (db/76): אין בונוס בחירה נדירה. העמודה נשארת, תמיד 0. */
+    differential_points: 0,
     total_points: entry.score.totalPoints,
     rank,
     // נשמר כדי שהמסך יוכל לומר "הוכרע לפי הקפטן" במקום להסתיר

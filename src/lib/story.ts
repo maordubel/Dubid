@@ -33,7 +33,6 @@ export interface GameweekStory {
   captain: StoryPick | null;
   /** הקפטן לא ירד למגרש והסרט עבר לסגן. */
   captainTransferred: boolean;
-  differentialPoints: number;
 }
 
 export function buildStory(input: {
@@ -71,6 +70,5 @@ export function buildStory(input: {
     captainTransferred: score.players.some((p) =>
       p.lines.some((l) => l.reason === 'captain_transferred'),
     ),
-    differentialPoints: score.differentialPoints ?? 0,
   };
 }

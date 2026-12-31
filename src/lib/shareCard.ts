@@ -91,7 +91,6 @@ export interface ShareCardData {
   totalPlayers?: number;
   breakdown: { personal: number; result: number; captain: number; virtual: number };
   lineup: ShareLineupEntry[];
-  virtualGoals?: number;
   url: string;                           // הקישור שנכנס ל-QR
   urlLabel?: string;                     // 'DUBID.DUBELTEAM.COM'
   /**
@@ -412,7 +411,7 @@ function drawScoreBlock(ctx: CanvasRenderingContext2D, d: ShareCardData) {
 
 /* ---------------- 4 · פירוק הניקוד ---------------- */
 function fmtMultiplier(n: number | undefined): string {
-  const m = typeof n === 'number' && n > 0 ? n : 3;
+  const m = typeof n === 'number' && n > 0 ? n : 2;
   return Number.isInteger(m) ? String(m) : m.toFixed(1);
 }
 

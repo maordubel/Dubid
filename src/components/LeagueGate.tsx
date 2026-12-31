@@ -72,11 +72,11 @@ function Card({ l, active, onPick }: { l: PublicLeague; active: boolean; onPick:
       style={{ minHeight: 176, background: '#100d09' }}
     >
       {/* הדגל כרצועה מטושטשת שנשפכת אל הכרטיס */}
-      <div aria-hidden="true" className="absolute inset-y-0 end-0 w-[62%] opacity-[0.55] transition group-hover:opacity-75"
+      <div aria-hidden="true" className="absolute inset-y-0 end-0 w-[62%] opacity-[0.55] transition rtl:-scale-x-100 group-hover:opacity-75"
            style={{ WebkitMaskImage: 'linear-gradient(to left,#000 30%,transparent)', maskImage: 'linear-gradient(to left,#000 30%,transparent)' }}>
         <div className="h-full w-full scale-125 blur-[2px]"><Flag country={l.code} /></div>
       </div>
-      <div aria-hidden="true" className="absolute inset-0"
+      <div aria-hidden="true" className="absolute inset-0 rtl:-scale-x-100"
            style={{ background: `linear-gradient(115deg, #0C0A08 38%, ${accent}22 100%)` }} />
       {/* מסגרת דגל קטנה וחדה */}
       <div className="relative z-[1] flex h-full flex-col justify-between gap-5 p-4">

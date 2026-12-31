@@ -363,6 +363,7 @@ function EventGlyph({ kind }: { kind: EventBadge['kind'] }) {
     case 'assist':     return <span>👟</span>;
     case 'save':       return <span>🧤</span>;
     case 'cleanSheet': return <span>🛡️</span>;
+    case 'star':       return <span>⭐</span>;
     case 'yellow':     return <span className="inline-block h-[9px] w-[7px] rounded-[1px]" style={{ background: '#F5C518', boxShadow: '0 0 0 .8px #12100E' }} />;
     case 'red':        return <span className="inline-block h-[9px] w-[7px] rounded-[1px]" style={{ background: '#D6342A', boxShadow: '0 0 0 .8px #12100E' }} />;
     case 'ownGoal':    return <span style={{ color: '#D6342A' }}>⚽OG</span>;

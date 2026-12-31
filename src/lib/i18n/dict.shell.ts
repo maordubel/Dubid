@@ -68,12 +68,11 @@ export const DICT_SHELL = {
   'shell.rules.lineupSize': { he: '{n} שחקנים בהרכב', en: '{n} players in the lineup', el: '{n} παίκτες στην ενδεκάδα' },
   'shell.rules.formations': { he: 'מערכים:', en: 'Formations:', el: 'Συστήματα:' },
   'shell.rules.captainReq': { he: 'חובה לבחור קפטן', en: 'A captain is required', el: 'Απαιτείται αρχηγός' },
-  'shell.rules.scoring': { he: 'טבלת הניקוד', en: 'Scoring table', el: 'Πίνακας βαθμολόγησης' },
-  'shell.rules.captain': { he: 'הקפטן הדובידי', en: 'The DUBID captain', el: 'Ο αρχηγός του DUBID' },
+  'shell.rules.how': { he: 'איך צוברים נקודות', en: 'How points work', el: 'Πώς κερδίζεις βαθμούς' },
+  'shell.rules.howNote': { he: 'ארבעה חלקים, אותו חישוב בכל הליגות ובשני המצבים.', en: 'Four parts, the same maths in every league and both modes.', el: 'Τέσσερα μέρη, ο ίδιος υπολογισμός σε κάθε πρωτάθλημα και στις δύο μορφές.' },
+  'shell.rules.example': { he: 'דוגמה: הקפטן שלך, קשר, הבקיע וניצח', en: 'Example: your captain, a midfielder, scores and wins', el: 'Παράδειγμα: ο αρχηγός σου, μέσος, σκοράρει και νικά' },
   'shell.rules.tie':     { he: 'מה קורה בשוויון', en: 'What happens in a tie', el: 'Τι γίνεται σε ισοβαθμία' },
   'shell.rules.tieIntro': { he: 'לעולם לא הגרלה. יורדים ברשימה עד שנמצא הבדל:', en: 'Never a draw of lots. We go down the list until a difference is found:', el: 'Ποτέ κλήρωση. Κατεβαίνουμε τη λίστα μέχρι να βρεθεί διαφορά:' },
-  'shell.rules.rare':    { he: 'בחירה נדירה', en: 'Rare pick', el: 'Σπάνια επιλογή' },
-  'shell.rules.rareNote': { he: 'שחקן שמעטים בחרו ושהביא נקודות שווה יותר.', en: 'A player few people picked who still scored is worth more.', el: 'Ένας παίκτης που τον επέλεξαν λίγοι και σκόραρε αξίζει περισσότερο.' },
 
   /* ---- טעינת הרכב ---- */
   'shell.load.failed':   { he: 'לא הצלחנו לטעון את ההרכב', en: "Couldn't load your lineup", el: 'Δεν καταφέραμε να φορτώσουμε την ενδεκάδα' },

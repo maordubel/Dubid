@@ -43,11 +43,13 @@ export const Reason = {
    */
   Action: 'action',
   ResultBonus: 'result_bonus',
-  VirtualGoal: 'virtual_goal',
-  /** בונוס בחירה נדירה שהצליחה. מחושב ב-ranking.ts, לא ב-engine.ts. */
-  Differential: 'differential',
+  /** הגיע לסף פעולות ההגנה במשחק. */
+  DefensiveWall: 'defensive_wall',
+  /** הדירוג הגבוה במשחק. */
+  Star: 'star',
+  /** בונוס DUBID — מספיק שחקנים בהרכב הבקיעו או בישלו. */
+  LineupBonus: 'lineup_bonus',
   CaptainMultiplier: 'captain_multiplier',
-  CaptainImmunity: 'captain_immunity',
   CaptainTransferred: 'captain_transferred',
 } as const;
 export type ReasonCode = (typeof Reason)[keyof typeof Reason];
@@ -146,13 +148,8 @@ export interface LineupScore {
   resultPoints: number;
   /** התוספת שנבעה מהקפטן הדובידי */
   captainPoints: number;
-  /** שערי הרכב וירטואליים */
+  /** בונוס DUBID. השם נשאר בגלל העמודה `virtual_points` במסד. */
   virtualPoints: number;
-  /**
-   * בונוס דיפרנציאל. אופציונלי כי הוא נוסף בשלב הדירוג, אחרי שידועות
-   * כל ההגשות — `scoreLineup` לבדו לא יכול לדעת אחוזי בחירה.
-   */
-  differentialPoints?: number;
   totalPoints: number;
 }
 
