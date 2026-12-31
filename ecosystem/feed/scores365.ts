@@ -50,6 +50,11 @@ const S365_BASE = 'https://webws.365scores.com/web';
  */
 export function ended365(game: any): boolean {
   if (!game) return false;
+  // Suspended, abandoned and postponed games carry group 4 too. On 30.12.2026 a one-minute suspension was read as
+  // full time, cached for six hours, and two matches were settled from an empty first minute.
+  if (/suspend|aband|postpon|cancel|interrupt|delay/i.test(`${game.statusText ?? ''} ${game.shortStatusText ?? ''}`)) return false;
+  const regulation = Array.isArray(game.stages) ? game.stages.find((s: any) => num(s?.id) === 9) : null;
+  if (regulation && regulation.isEnded === false) return false;
   const group = num(game.statusGroup);
   if (group > 0) return group === 4;
   if (/half|break|interval/i.test(String(game.statusText ?? ''))) return false;
