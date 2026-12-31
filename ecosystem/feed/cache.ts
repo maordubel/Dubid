@@ -17,6 +17,7 @@
  * (ecosystem/sql/0005_feed_cache.sql), passed in by the app.
  */
 import type { Http } from './types.ts';
+import { ended365 } from './scores365.ts';
 
 /** The three shared RPCs. `rpc` is the app's own supabase client call on schema `shared`. */
 export interface FeedStore {
@@ -84,9 +85,19 @@ export interface CachePolicy {
   staleMaxSec: number;
 }
 
-/* statusGroup only: display type 1 is also half-time, and a half-time copy must never live six hours. */
-const finished365 = (g: any) => g && Number(g.statusGroup) === 4;
+/**
+ * How long a copy of one 365scores game lives. Six hours only for a game that is over AND old enough for the
+ * provider to have finished correcting it; a suspended game is re-read like a live one.
+ */
 const live365 = (g: any) => g && Number(g.statusGroup) === 3;
+const gameTtl = (g: any, live: number, waiting: number): number => {
+  if (ended365(g)) {
+    const age = Date.now() - Date.parse(String(g.startTime ?? ''));
+    return g.justEnded || !(age > 3 * 3600e3) ? 120 : age > 12 * 3600e3 ? 6 * 3600 : 1800;
+  }
+  if (live365(g) || (g && Number(g.statusGroup) === 4)) return live;
+  return waiting;
+};
 
 /** Defaults tuned for the free sources the universe uses today. */
 export const DEFAULT_POLICY: CachePolicy = {
@@ -94,14 +105,16 @@ export const DEFAULT_POLICY: CachePolicy = {
     const path = url.pathname;
     if (url.host.includes('365scores')) {
       // Sportradar play-by-play relayed by 365scores (timed corners / offsides)
-      if (url.host.startsWith('sportradarpbp.')) return /isfinished=true/i.test(url.search) ? 6 * 3600 : 60;
+      if (url.host.startsWith('sportradarpbp.')) return /isfinished=true/i.test(url.search) ? 1800 : 60;
       if (/\/game\/stats\/?$/.test(path)) {
         const g = Array.isArray(p?.games) ? p.games[0] : null;
-        return finished365(g) ? 6 * 3600 : live365(g) ? 45 : 300;
+        // filterId=6 is the first half alone: closed once the second half is on
+        const half = /filterid=6/i.test(url.search) && Number(g?.gameTime) > 50;
+        return gameTtl(g, half ? 600 : 45, 300);
       }
       if (/\/game\/?$/.test(path)) {
         const g = p?.game;
-        return finished365(g) ? 6 * 3600 : live365(g) ? 20 : 120;
+        return gameTtl(g, 20, 120);
       }
       if (/\/games\/(fixtures|results|current)\/?$/.test(path)) return 300;
       if (/\/standings\/?$/.test(path)) return 1800;
